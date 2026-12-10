@@ -456,35 +456,40 @@ async function processSlip(file, i, n) {
   if (qr && qr.noteText && !noteEl.value.trim()) noteEl.value = qr.noteText;
 
   let amount = qr?.amount || null, date = qr?.date || null;
+  const t0 = performance.now();
+  let method = qr?.amount ? "อ่านจาก QR" : "";
   if (!amount) {
-    say(qr ? `${tag}พบ QR (${qr.noteText}) กำลังอ่านยอดเงินและวันที่...` : `${tag}กำลังสแกนยอดเงินและวันที่จากสลิป...`);
+    say(`${tag}กำลังสแกนยอดเงินและวันที่...`);
+    const AMT = () => otsu(cropForOcr(img, 0.2, 0.42, 2, "grayscale(1)"));
+    const FULL = () => cropForOcr(img, 0.05, 0.95, 2, "grayscale(1) contrast(1.55) brightness(1.06)");
     try {
-      // รอบ 1 (เร็ว): ตัดเฉพาะส่วนยอดเงิน + ขาวดำ + อ่านเฉพาะตัวเลข ภาษาอังกฤษอย่างเดียว
-      if (!amount) amount = extractAmount(await ocr(otsu(cropForOcr(img, 0.2, 0.42, 2, "grayscale(1)")), "6", "eng", "0123456789.,"));
-      // รอบ 2 (ช้ากว่า): อ่านทั้งใบด้วยไทย+อังกฤษ เฉพาะเมื่อรอบแรกไม่เจอ
-      if (!amount) {
-        const text = await ocr(cropForOcr(img, 0.05, 0.95, 2, "grayscale(1) contrast(1.55) brightness(1.06)"), "3", "tha+eng");
-        amount = extractAmount(text);
-        date = date || parseSlipDate(text);
-      }
-    } catch (err) { console.error("OCR:", err); }
+        // คอม: อ่านทั้งใบ tha+eng ก่อน (ได้ทั้งยอดและวันที่) -> สำรองตัดส่วนยอด
+        const text = await ocr(FULL(), "3", "tha+eng");
+        amount = extractAmount(text); date = date || parseSlipDate(text);
+        method = "OCR เต็ม (ทั้งใบ tha+eng)";
+        if (!amount) {
+          amount = extractAmount(await ocr(AMT(), "6", "eng", "0123456789.,"));
+          method += " → สำรองตัดส่วนยอด";
+        }
+    } catch (err) { console.error("OCR:", err); method += " (ผิดพลาด)"; }
   }
+  const info = `${method || "-"} · ${((performance.now() - t0) / 1000).toFixed(1)} วิ`;
 
   if (date) dateEl.value = date;
   if (!amount) {
-    say(`${tag}${qr ? `อ่าน QR ได้ (${qr.noteText}) แต่` : ""}สแกนไม่พบยอดเงินชัดเจน กรุณากรอกยอดเงินแล้วกดบันทึกลงบัญชี`);
+    say(`${tag}${qr ? `อ่าน QR ได้ (${qr.noteText}) แต่` : ""}สแกนไม่พบยอดเงินชัดเจน กรุณากรอกยอดเงินแล้วกดบันทึกลงบัญชี [${info}]`);
     return false;
   }
   amountEl.value = amount.toFixed(2);
   catEl.value = catEl.value.trim() || "สลิปโอนเงิน";
-  if (!autoAdd.checked) { say(`${tag}อ่านยอดได้ ${fmt(amount)} — ตรวจสอบแล้วกด "บันทึกลงบัญชี"`); return true; }
+  if (!autoAdd.checked) { say(`${tag}อ่านยอดได้ ${fmt(amount)} — ตรวจสอบแล้วกด "บันทึกลงบัญชี" [${info}]`); return true; }
 
   const finalDate = dateEl.value || todayStr();
   await addEntry({
     id: newId(), type: typeEl.value, amount, date: finalDate, category: catEl.value.trim(),
     note: noteEl.value.trim() || qr?.noteText || "เพิ่มอัตโนมัติจากรูปสลิป", slipDataUrl: currentSlip
   });
-  say(`${tag}เพิ่มยอด ${fmt(amount)} (วันที่ ${finalDate}) เข้าห้อง "${room}" แล้ว`);
+  say(`${tag}เพิ่มยอด ${fmt(amount)} (วันที่ ${finalDate}) เข้าห้อง "${room}" แล้ว [${info}]`);
   resetForm();
   return true;
 }
