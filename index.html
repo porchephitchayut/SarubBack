@@ -158,6 +158,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "
 const safeImg = (u) => (/^data:image\/(jpeg|png|webp|gif);base64,/.test(u || "") ? u : "");
 const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const say = (t) => (statusEl.textContent = t);
+const releaseCanvas = (c) => { if (c) { c.width = 0; c.height = 0; } };
 const resetForm = () => {
   const keepType = typeEl.value, keepName = myNameEl.value;
   form.reset(); typeEl.value = keepType; myNameEl.value = keepName; syncNameBox();
@@ -170,7 +171,7 @@ myNameEl.addEventListener("input", () => { try { localStorage.setItem("sarup_my_
 const syncNameBox = () => { myNameBox.hidden = typeEl.value !== "auto"; };
 typeEl.addEventListener("change", syncNameBox);
 const typeAutoOn = () => typeEl.value === "auto" && !!myNameEl.value.trim();
-// ปุ่มล็อกประเภท: ผูกกับช่อง "ประเภทรายการ" และจำค่าไว้ในเครื่อง
+
 try { const v = localStorage.getItem("sarup_type_lock"); if (["income", "expense", "auto"].includes(v)) typeEl.value = v; } catch {}
 const paintLock = () => document.querySelectorAll("[data-lock]").forEach((b) => {
   const on = b.dataset.lock === typeEl.value;
@@ -189,6 +190,7 @@ typeEl.addEventListener("change", () => {
   try { localStorage.setItem("sarup_type_lock", typeEl.value); } catch {}
 });
 syncNameBox(); paintLock();
+
 const chipsEl = $("amountChips");
 const showChips = (list) => {
   chipsEl.innerHTML = list.map((v) => `<button type="button" class="btn-ghost" data-amt="${v}">${fmt(v)}</button>`).join("");
@@ -207,7 +209,6 @@ function loadLocal(r) {
 function saveLocal() {
   const tryWrite = (list) => { try { localStorage.setItem(lsKey(room), JSON.stringify(list)); return true; } catch { return false; } };
   if (tryWrite(entries)) return;
-  // พื้นที่เต็ม: เก็บรูปเฉพาะ 10 รายการล่าสุด
   entries = entries.map((e, i) => (i < 10 ? e : { ...e, slipDataUrl: "" }));
   if (tryWrite(entries)) say("พื้นที่ในเครื่องเต็ม จึงตัดรูปสลิปเก่าออกจากข้อมูลสำรอง");
 }
@@ -248,7 +249,6 @@ async function sync(showMsg = false, background = false) {
   try {
     const cloud = await cloudList(r);
     if (r !== room || busyWrites > 0) return;
-    const ids = new Set(cloud.map((e) => e.id));
     const stillPending = [];
     for (const p of entries.filter((e) => e.pending)) {
       try { await cloudUpsert(p, r); const k = cloud.findIndex((c) => c.id === p.id); if (k >= 0) cloud.splice(k, 1); cloud.unshift({ ...p, pending: false }); }
@@ -319,38 +319,59 @@ const loadScript = (src) => new Promise((ok, no) => {
   document.head.appendChild(s);
 });
 
-async function compress(file) {
+// แยกภาพ 2 ชุด: small (บีบอัดเก็บลงฐานข้อมูล) และ work (คมชัดไม่มีคราบ JPEG สำหรับ QR + OCR)
+async function prepareImage(file) {
   const url = URL.createObjectURL(file);
   try {
     const img = await loadImg(url);
-    const shrink = (maxW, q) => {
+    const draw = (maxW) => {
       const k = Math.min(1, maxW / img.width);
       const c = document.createElement("canvas");
       c.width = Math.max(1, Math.round(img.width * k));
       c.height = Math.max(1, Math.round(img.height * k));
-      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-      return c.toDataURL("image/jpeg", q);
+      const ctx = c.getContext("2d");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      return c;
     };
-    return { small: shrink(960, 0.78), big: null };
+    const smallC = draw(960);
+    const small = smallC.toDataURL("image/jpeg", 0.78);
+    releaseCanvas(smallC);
+    const work = draw(1400);
+    return { small, work };
   } finally { URL.revokeObjectURL(url); }
 }
 
-// ตัดแนวตั้ง (topRatio..topRatio+hRatio) แล้วขยาย + ปรับคอนทราสต์เพื่อ OCR
-function cropForOcr(img, topRatio, hRatio, scale, filter) {
-  const w = img.naturalWidth, h = img.naturalHeight;
+// ตัดแนวตั้ง + ปรับขาวดำ/คอนทราสต์/ความสว่างระดับพิกเซล (ทำงานเหมือนคอม 100% บน iOS & Android)
+function cropForOcr(src, topRatio, hRatio, scale, contrast = 1, brightness = 1) {
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
   const sy = Math.floor(h * topRatio), sh = Math.max(1, Math.floor(h * hRatio));
+  scale = Math.min(scale, 1800 / w);
+  const area = (w * scale) * (sh * scale);
+  if (area > 3500000) scale *= Math.sqrt(3500000 / area); // กัน Canvas ล้นแรมบน iOS
   const c = document.createElement("canvas");
-  scale = Math.min(scale, 2400 / w);
-  c.width = Math.round(w * scale); c.height = Math.round(sh * scale);
-  const ctx = c.getContext("2d");
-  ctx.filter = filter;
-  ctx.drawImage(img, 0, sy, w, sh, 0, 0, c.width, c.height);
+  c.width = Math.max(1, Math.round(w * scale));
+  c.height = Math.max(1, Math.round(sh * scale));
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(src, 0, sy, w, sh, 0, 0, c.width, c.height);
+
+  const imgData = ctx.getImageData(0, 0, c.width, c.height), px = imgData.data;
+  for (let i = 0; i < px.length; i += 4) {
+    let v = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+    v = ((v - 128) * contrast + 128) * brightness;
+    v = v < 0 ? 0 : v > 255 ? 255 : v;
+    px[i] = px[i + 1] = px[i + 2] = v;
+  }
+  ctx.putImageData(imgData, 0, 0);
   return c;
 }
 
-// Otsu: แปลงเป็นขาวดำแบบหาค่าตัดอัตโนมัติ (อ่านง่ายกว่ามากสำหรับ OCR บนมือถือ)
+// Otsu: แปลงเป็นขาวดำแบบหาค่าตัดอัตโนมัติ
 function otsu(c) {
-  const ctx = c.getContext("2d"), d = ctx.getImageData(0, 0, c.width, c.height), px = d.data;
+  const ctx = c.getContext("2d", { willReadFrequently: true }), d = ctx.getImageData(0, 0, c.width, c.height), px = d.data;
   const hist = new Array(256).fill(0), total = px.length / 4;
   for (let i = 0; i < px.length; i += 4) hist[px[i]]++;
   let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
@@ -364,7 +385,7 @@ function otsu(c) {
   }
   let white = 0;
   for (let i = 0; i < px.length; i += 4) if (px[i] > th) white++;
-  const invert = white < total / 2; // พื้นเข้ม ตัวอักษรสว่าง -> กลับให้เป็นตัวดำบนพื้นขาว
+  const invert = white < total / 2;
   for (let i = 0; i < px.length; i += 4) {
     const v = (px[i] > th) !== invert ? 255 : 0;
     px[i] = px[i + 1] = px[i + 2] = v;
@@ -373,7 +394,6 @@ function otsu(c) {
   return c;
 }
 
-// worker แยกตามภาษา: eng เล็กและเร็ว (ใช้ก่อน) / tha+eng โหลดเมื่อจำเป็นเท่านั้น
 function getWorker(lang) {
   if (!ocrWorkers[lang]) {
     ocrWorkers[lang] = (async () => {
@@ -386,24 +406,28 @@ function getWorker(lang) {
   return ocrWorkers[lang];
 }
 async function ocr(canvas, psm, lang = "eng", whitelist = "") {
-  const w = await getWorker(lang);
-  await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: whitelist });
   let t;
-  const timeout = new Promise((_, no) => (t = setTimeout(() => no(new Error("OCR ใช้เวลานานเกินไป")), 60000)));
-  try { return (await Promise.race([w.recognize(canvas), timeout])).data?.text || ""; }
-  catch (e) { delete ocrWorkers[lang]; try { w.terminate(); } catch {} throw e; }
-  finally { clearTimeout(t); }
+  try {
+    const w = await getWorker(lang);
+    await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: whitelist });
+    const timeout = new Promise((_, no) => (t = setTimeout(() => no(new Error("OCR ใช้เวลานานเกินไป")), 90000)));
+    try { return (await Promise.race([w.recognize(canvas), timeout])).data?.text || ""; }
+    catch (e) { delete ocrWorkers[lang]; try { w.terminate(); } catch {} throw e; }
+  } finally {
+    clearTimeout(t);
+    releaseCanvas(canvas);
+  }
 }
 
-// อ่าน QR: ใช้ BarcodeDetector ของเครื่อง (เร็ว ไม่กิน CPU) ถ้ามี ไม่งั้นใช้ jsQR
-async function scanQrFast(img) {
+// อ่าน QR: ใช้ BarcodeDetector ของเครื่องถ้ามี ไม่งั้นใช้ jsQR
+async function scanQrFast(src) {
   if ("BarcodeDetector" in window) {
     try {
-      const codes = await new BarcodeDetector({ formats: ["qr_code"] }).detect(img);
+      const codes = await new BarcodeDetector({ formats: ["qr_code"] }).detect(src);
       for (const c of codes) { const p = parseQr(c.rawValue); if (p) return p; }
     } catch {}
   }
-  return scanQr(img);
+  return scanQr(src);
 }
 
 const BANKS = { "002": "ธ.กรุงเทพ", "004": "ธ.กสิกรไทย", "006": "ธ.กรุงไทย", "011": "ธ.ทหารไทยธนชาต", "014": "ธ.ไทยพาณิชย์",
@@ -435,19 +459,21 @@ function parseQr(text) {
   if (ref) parts.push(`Ref: ${ref}`);
   return { amount, transRef: ref, date, noteText: parts.length ? parts.join(" • ") : `QR: ${clean.slice(0, 40)}` };
 }
-function scanQr(img) {
+function scanQr(src) {
   if (!window.jsQR) return null;
-  const w = img.naturalWidth, h = img.naturalHeight;
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
   const regions = [[w * 0.4, h * 0.4, w * 0.6, h * 0.6], [0, 0, w, h]];
   for (const [sx, sy, sw, sh] of regions) {
     const c = document.createElement("canvas");
-    c.width = Math.ceil(sw); c.height = Math.ceil(sh);
-    const ctx = c.getContext("2d", { willReadFrequently: true });
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
-    const d = ctx.getImageData(0, 0, c.width, c.height);
-    const code = jsQR(d.data, d.width, d.height, { inversionAttempts: "attemptBoth" });
-    const parsed = code && parseQr(code.data);
-    if (parsed) return parsed;
+    try {
+      c.width = Math.max(1, Math.ceil(sw)); c.height = Math.max(1, Math.ceil(sh));
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      const d = ctx.getImageData(0, 0, c.width, c.height);
+      const code = jsQR(d.data, d.width, d.height, { inversionAttempts: "attemptBoth" });
+      const parsed = code && parseQr(code.data);
+      if (parsed) return parsed;
+    } finally { releaseCanvas(c); }
   }
   return null;
 }
@@ -514,7 +540,6 @@ function fuzzyIncludes(hay, needle) {
       if (w > 0 && i + w <= hay.length && lev(hay.slice(i, i + w), needle) <= tol) return true;
   return false;
 }
-// คืน "income" ถ้าผู้รับตรงชื่อ, "expense" ถ้าไม่ตรง, null ถ้าหาช่องผู้รับในสลิปไม่เจอ
 function detectType(text, myName) {
   const tokens = String(myName || "").replace(/นางสาว|น\.ส\.|นาย|นาง|mrs?\.?|miss|ms\.?/gi, " ")
     .split(/\s+/).map(norm).filter(Boolean);
@@ -535,77 +560,78 @@ const isDuplicateRef = (ref) => !!ref && entries.some((e) => String(e.note || ""
 
 async function processSlip(file, i, n) {
   const tag = n > 1 ? `[${i + 1}/${n}] ` : "";
-  const { small, big } = await compress(file);
-  currentSlip = small;
-  previewImg.src = small; previewBox.hidden = false;
+  const { small, work } = await prepareImage(file);
+  try {
+    currentSlip = small;
+    previewImg.src = small; previewBox.hidden = false;
 
-  const img = await loadImg(small);
-  const qr = await scanQrFast(img);
-  if (qr && isDuplicateRef(qr.transRef)) {
-    say(`${tag}พบเลขอ้างอิงซ้ำ (${qr.transRef}) ในห้อง "${room}" แล้ว`);
-    return "dup";
-  }
-  if (qr && qr.noteText && !noteEl.value.trim()) noteEl.value = qr.noteText;
+    const qr = await scanQrFast(work);
+    if (qr && isDuplicateRef(qr.transRef)) {
+      say(`${tag}พบเลขอ้างอิงซ้ำ (${qr.transRef}) ในห้อง "${room}" แล้ว`);
+      return "dup";
+    }
+    if (qr && qr.noteText && !noteEl.value.trim()) noteEl.value = qr.noteText;
 
-  let amount = qr?.amount || null, date = qr?.date || null;
-  const t0 = performance.now();
-  let t1 = "", t2 = "";
-  let method = qr?.amount ? "อ่านจาก QR" : "", sure = !!qr?.amount, cands = [];
-  if (!(amount && date) || typeAutoOn()) {
-    say(`${tag}กำลังสแกนยอดเงินและวันที่...`);
-    const AMT = () => cropForOcr(img, 0.2, 0.42, 2.5, "grayscale(1) contrast(1.8) brightness(1.08)");
-    const FULL = () => cropForOcr(img, 0.05, 0.95, 2, "grayscale(1) contrast(1.55) brightness(1.06)");
-    // มือถือช้า/หลุดได้: ลองซ้ำสูงสุด 3 ครั้ง แล้วมีทางสำรองสุดท้ายเสมอ
-    for (let k = 1; k <= 3; k++) {
-      try {
-        t1 = await ocr(AMT(), "6", "tha+eng");
-        t2 = await ocr(FULL(), "3", "tha+eng");
-        break;
-      } catch (err) {
-        console.error("OCR:", err);
-        if (k < 3) say(`${tag}อ่านสลิปไม่สำเร็จ กำลังลองใหม่ (${k + 1}/3)...`);
+    let amount = qr?.amount || null, date = qr?.date || null;
+    const t0 = performance.now();
+    let t1 = "", t2 = "";
+    let method = qr?.amount ? "อ่านจาก QR" : "", cands = [];
+    if (!(amount && date) || typeAutoOn()) {
+      say(`${tag}${ocrWorkers["tha+eng"] ? "กำลังสแกนยอดเงินและวันที่..." : "กำลังโหลดตัวอ่านภาษาไทยและสแกนสลิป..."}`);
+      for (let k = 1; k <= 3; k++) {
+        const sMul = k === 1 ? 1 : 0.8;
+        try {
+          t1 = await ocr(cropForOcr(work, 0.2, 0.42, 2.0 * sMul, 1.8, 1.08), "6", "tha+eng");
+          t2 = await ocr(cropForOcr(work, 0.05, 0.95, 1.5 * sMul, 1.55, 1.06), "3", "tha+eng");
+          break;
+        } catch (err) {
+          console.error("OCR:", err);
+          if (k < 3) say(`${tag}อ่านสลิปไม่สำเร็จ กำลังลองใหม่ (${k + 1}/3)...`);
+        }
       }
+      cands = [...new Set([...amountCands(t1), ...amountCands(t2)].map((x) => x.val))].slice(0, 5);
+      amount = amount || extractAmount(t1) || extractAmount(t2);
+      date = date || parseSlipDate(t2) || parseSlipDate(t1);
+      if (!amount) {
+        try { amount = extractAmount(await ocr(otsu(cropForOcr(work, 0.2, 0.42, 1.6, 1, 1)), "6", "eng", "0123456789.,")); } catch {}
+      }
+      method = "OCR แบบเดียวกับคอม";
     }
-    cands = [...new Set([...amountCands(t1), ...amountCands(t2)].map((x) => x.val))].slice(0, 5);
-    amount = amount || extractAmount(t1) || extractAmount(t2);
-    date = date || parseSlipDate(t2) || parseSlipDate(t1);
+    let info = `${method || "-"} · ${((performance.now() - t0) / 1000).toFixed(1)} วิ`;
+
+    const isAuto = typeEl.value === "auto";
+    const autoType = typeAutoOn() ? (detectType(t2, myNameEl.value) ?? detectType(t1, myNameEl.value)) : null;
+    const resolvedType = isAuto ? (autoType || "expense") : typeEl.value;
+    pendingType = resolvedType;
+    if (isAuto) info += ` · ประเภท: ${resolvedType === "income" ? "รายรับ" : "รายจ่าย"} (${autoType ? "ตามชื่อผู้รับ" : myNameEl.value.trim() ? "หาชื่อผู้รับไม่เจอ → รายจ่าย" : "ยังไม่ได้กรอกชื่อ → รายจ่าย"})`;
+    if (date) dateEl.value = date;
     if (!amount) {
-      try { amount = extractAmount(await ocr(otsu(cropForOcr(img, 0.2, 0.42, 2, "grayscale(1)")), "6", "eng", "0123456789.,")); } catch {}
+      say(`${tag}${qr ? `อ่าน QR ได้ (${qr.noteText}) แต่` : ""}สแกนไม่พบยอดเงินชัดเจน กรุณากรอกยอดเงินแล้วกดบันทึกลงบัญชี [${info}]`);
+      return false;
     }
-    method = "OCR แบบเดียวกับคอม";
-  }
-  let info = `${method || "-"} · ${((performance.now() - t0) / 1000).toFixed(1)} วิ`;
+    amountEl.value = amount.toFixed(2);
+    catEl.value = catEl.value.trim() || "สลิปโอนเงิน";
+    showChips(cands);
+    if (!autoAdd.checked) { say(`${tag}อ่านยอดได้ ${fmt(amount)} — เลือก รายรับ/รายจ่าย ตรวจยอด (กดปุ่มยอดอื่นได้ถ้าผิด) แล้วกด "บันทึกลงบัญชี" [${info}]`); return true; }
 
-  const isAuto = typeEl.value === "auto";
-  const autoType = typeAutoOn() ? (detectType(t2, myNameEl.value) ?? detectType(t1, myNameEl.value)) : null;
-  const resolvedType = isAuto ? (autoType || "expense") : typeEl.value;
-  pendingType = resolvedType;
-  if (isAuto) info += ` · ประเภท: ${resolvedType === "income" ? "รายรับ" : "รายจ่าย"} (${autoType ? "ตามชื่อผู้รับ" : myNameEl.value.trim() ? "หาชื่อผู้รับไม่เจอ → รายจ่าย" : "ยังไม่ได้กรอกชื่อ → รายจ่าย"})`;
-  if (date) dateEl.value = date;
-  if (!amount) {
-    say(`${tag}${qr ? `อ่าน QR ได้ (${qr.noteText}) แต่` : ""}สแกนไม่พบยอดเงินชัดเจน กรุณากรอกยอดเงินแล้วกดบันทึกลงบัญชี [${info}]`);
-    return false;
+    const finalDate = dateEl.value || todayStr();
+    await addEntry({
+      id: newId(), type: resolvedType, amount, date: finalDate, category: catEl.value.trim(),
+      note: noteEl.value.trim() || qr?.noteText || "เพิ่มอัตโนมัติจากรูปสลิป", slipDataUrl: currentSlip
+    });
+    say(`${tag}เพิ่มยอด ${fmt(amount)} (วันที่ ${finalDate}) เข้าห้อง "${room}" แล้ว [${info}]`);
+    resetForm();
+    return true;
+  } finally {
+    releaseCanvas(work);
   }
-  amountEl.value = amount.toFixed(2);
-  catEl.value = catEl.value.trim() || "สลิปโอนเงิน";
-  showChips(cands);
-  if (!autoAdd.checked) { say(`${tag}อ่านยอดได้ ${fmt(amount)} — เลือก รายรับ/รายจ่าย ตรวจยอด (กดปุ่มยอดอื่นได้ถ้าผิด) แล้วกด "บันทึกลงบัญชี" [${info}]`); return true; }
-
-  const finalDate = dateEl.value || todayStr();
-  await addEntry({
-    id: newId(), type: resolvedType, amount, date: finalDate, category: catEl.value.trim(),
-    note: noteEl.value.trim() || qr?.noteText || "เพิ่มอัตโนมัติจากรูปสลิป", slipDataUrl: currentSlip
-  });
-  say(`${tag}เพิ่มยอด ${fmt(amount)} (วันที่ ${finalDate}) เข้าห้อง "${room}" แล้ว [${info}]`);
-  resetForm();
-  return true;
 }
 
 let waitUser = null;
 const releaseUser = () => { if (waitUser) { waitUser(); waitUser = null; } };
 
 async function processFiles(list) {
-  const files = Array.from(list || []).filter((f) => f.type?.startsWith("image/"));
+  const files = Array.from(list || []).filter((f) => !f.type || f.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|heic|heif|bmp)$/i.test(f.name || ""));
   if (!files.length || scanning || waitUser) return;
   scanning = true; submitBtn.disabled = true;
   try {
