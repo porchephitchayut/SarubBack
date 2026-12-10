@@ -133,7 +133,7 @@ const roomInput = $("roomCodeInput"), autoAdd = $("autoAddOnSlip"), form = $("sl
   modal = $("slipModal"), modalImg = $("modalSlipImg");
 
 let room = (roomInput.value || DEFAULT_ROOM).trim();
-let entries = [], currentSlip = "", scanning = false, busyWrites = 0, ocrWorker = null;
+let entries = [], currentSlip = "", scanning = false, busyWrites = 0, ocrWorkers = {};
 
 // ---------- helpers ----------
 const todayStr = () => {
@@ -289,25 +289,62 @@ function cropForOcr(img, topRatio, hRatio, scale, filter) {
   return c;
 }
 
-async function getWorker() {
-  if (!ocrWorker) {
-    ocrWorker = (async () => {
+// Otsu: แปลงเป็นขาวดำแบบหาค่าตัดอัตโนมัติ (อ่านง่ายกว่ามากสำหรับ OCR บนมือถือ)
+function otsu(c) {
+  const ctx = c.getContext("2d"), d = ctx.getImageData(0, 0, c.width, c.height), px = d.data;
+  const hist = new Array(256).fill(0), total = px.length / 4;
+  for (let i = 0; i < px.length; i += 4) hist[px[i]]++;
+  let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+  let wB = 0, sB = 0, max = 0, th = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t]; if (!wB) continue;
+    const wF = total - wB; if (!wF) break;
+    sB += t * hist[t];
+    const v = wB * wF * (sB / wB - (sum - sB) / wF) ** 2;
+    if (v > max) { max = v; th = t; }
+  }
+  let white = 0;
+  for (let i = 0; i < px.length; i += 4) if (px[i] > th) white++;
+  const invert = white < total / 2; // พื้นเข้ม ตัวอักษรสว่าง -> กลับให้เป็นตัวดำบนพื้นขาว
+  for (let i = 0; i < px.length; i += 4) {
+    const v = (px[i] > th) !== invert ? 255 : 0;
+    px[i] = px[i + 1] = px[i + 2] = v;
+  }
+  ctx.putImageData(d, 0, 0);
+  return c;
+}
+
+// worker แยกตามภาษา: eng เล็กและเร็ว (ใช้ก่อน) / tha+eng โหลดเมื่อจำเป็นเท่านั้น
+function getWorker(lang) {
+  if (!ocrWorkers[lang]) {
+    ocrWorkers[lang] = (async () => {
       if (!window.Tesseract) await loadScript(TESS_SRC);
-      const w = await Tesseract.createWorker("tha+eng");
+      const w = await Tesseract.createWorker(lang);
       await w.setParameters({ preserve_interword_spaces: "1" });
       return w;
-    })().catch((e) => { ocrWorker = null; throw e; });
+    })().catch((e) => { delete ocrWorkers[lang]; throw e; });
   }
-  return ocrWorker;
+  return ocrWorkers[lang];
 }
-async function ocr(canvas, psm) {
-  const w = await getWorker();
-  await w.setParameters({ tessedit_pageseg_mode: psm });
+async function ocr(canvas, psm, lang = "eng", whitelist = "") {
+  const w = await getWorker(lang);
+  await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: whitelist });
   let t;
   const timeout = new Promise((_, no) => (t = setTimeout(() => no(new Error("OCR ใช้เวลานานเกินไป")), 60000)));
   try { return (await Promise.race([w.recognize(canvas), timeout])).data?.text || ""; }
-  catch (e) { ocrWorker = null; try { w.terminate(); } catch {} throw e; }
+  catch (e) { delete ocrWorkers[lang]; try { w.terminate(); } catch {} throw e; }
   finally { clearTimeout(t); }
+}
+
+// อ่าน QR: ใช้ BarcodeDetector ของเครื่อง (เร็ว ไม่กิน CPU) ถ้ามี ไม่งั้นใช้ jsQR
+async function scanQrFast(img) {
+  if ("BarcodeDetector" in window) {
+    try {
+      const codes = await new BarcodeDetector({ formats: ["qr_code"] }).detect(img);
+      for (const c of codes) { const p = parseQr(c.rawValue); if (p) return p; }
+    } catch {}
+  }
+  return scanQr(img);
 }
 
 const BANKS = { "002": "ธ.กรุงเทพ", "004": "ธ.กสิกรไทย", "006": "ธ.กรุงไทย", "011": "ธ.ทหารไทยธนชาต", "014": "ธ.ไทยพาณิชย์",
@@ -411,7 +448,7 @@ async function processSlip(file, i, n) {
   previewImg.src = small; previewBox.hidden = false;
 
   const img = await loadImg(big);
-  const qr = scanQr(img);
+  const qr = await scanQrFast(img);
   if (qr && isDuplicateRef(qr.transRef)) {
     say(`${tag}พบเลขอ้างอิงซ้ำ (${qr.transRef}) ในห้อง "${room}" แล้ว`);
     return false;
@@ -419,13 +456,15 @@ async function processSlip(file, i, n) {
   if (qr && qr.noteText && !noteEl.value.trim()) noteEl.value = qr.noteText;
 
   let amount = qr?.amount || null, date = qr?.date || null;
-  if (!(amount && date)) {
+  if (!amount) {
     say(qr ? `${tag}พบ QR (${qr.noteText}) กำลังอ่านยอดเงินและวันที่...` : `${tag}กำลังสแกนยอดเงินและวันที่จากสลิป...`);
     try {
-      if (!amount) amount = extractAmount(await ocr(cropForOcr(img, 0.2, 0.42, 2.5, "grayscale(1) contrast(1.8) brightness(1.08)"), "6"));
-      if (!amount || !date) {
-        const text = await ocr(cropForOcr(img, 0.05, 0.95, 2, "grayscale(1) contrast(1.55) brightness(1.06)"), "3");
-        amount = amount || extractAmount(text);
+      // รอบ 1 (เร็ว): ตัดเฉพาะส่วนยอดเงิน + ขาวดำ + อ่านเฉพาะตัวเลข ภาษาอังกฤษอย่างเดียว
+      if (!amount) amount = extractAmount(await ocr(otsu(cropForOcr(img, 0.2, 0.42, 2, "grayscale(1)")), "6", "eng", "0123456789.,"));
+      // รอบ 2 (ช้ากว่า): อ่านทั้งใบด้วยไทย+อังกฤษ เฉพาะเมื่อรอบแรกไม่เจอ
+      if (!amount) {
+        const text = await ocr(cropForOcr(img, 0.05, 0.95, 2, "grayscale(1) contrast(1.55) brightness(1.06)"), "3", "tha+eng");
+        amount = extractAmount(text);
         date = date || parseSlipDate(text);
       }
     } catch (err) { console.error("OCR:", err); }
