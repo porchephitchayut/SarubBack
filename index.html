@@ -165,9 +165,11 @@ const resetForm = () => {
   dateEl.value = todayStr(); currentSlip = ""; pendingType = null; previewBox.hidden = true; chipsEl.innerHTML = "";
 };
 dateEl.value = todayStr();
+
 const myNameEl = $("myNameInput"), myNameBox = $("myNameBox");
 try { myNameEl.value = localStorage.getItem("sarup_my_name") || ""; } catch {}
-myNameEl.addEventListener("input", () => { try { localStorage.setItem("sarup_my_name", myNameEl.value.trim()); } catch {} });
+const saveMyName = () => { try { localStorage.setItem("sarup_my_name", myNameEl.value.trim()); } catch {} };
+["input", "change", "blur"].forEach((ev) => myNameEl.addEventListener(ev, saveMyName));
 const syncNameBox = () => { myNameBox.hidden = typeEl.value !== "auto"; };
 typeEl.addEventListener("change", syncNameBox);
 const typeAutoOn = () => typeEl.value === "auto" && !!myNameEl.value.trim();
@@ -338,7 +340,7 @@ async function prepareImage(file) {
     const smallC = draw(960);
     const small = smallC.toDataURL("image/jpeg", 0.78);
     releaseCanvas(smallC);
-    const work = draw(1400);
+    const work = draw(1440);
     return { small, work };
   } finally { URL.revokeObjectURL(url); }
 }
@@ -349,7 +351,7 @@ function cropForOcr(src, topRatio, hRatio, scale, contrast = 1, brightness = 1) 
   const sy = Math.floor(h * topRatio), sh = Math.max(1, Math.floor(h * hRatio));
   scale = Math.min(scale, 1800 / w);
   const area = (w * scale) * (sh * scale);
-  if (area > 3500000) scale *= Math.sqrt(3500000 / area); // กัน Canvas ล้นแรมบน iOS
+  if (area > 3400000) scale *= Math.sqrt(3400000 / area); // กัน Canvas ล้นแรมบน iOS
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(w * scale));
   c.height = Math.max(1, Math.round(sh * scale));
@@ -369,7 +371,7 @@ function cropForOcr(src, topRatio, hRatio, scale, contrast = 1, brightness = 1) 
   return c;
 }
 
-// Otsu: แปลงเป็นขาวดำแบบหาค่าตัดอัตโนมัติ
+// Otsu: แปลงเป็นขาวดำแบบหาค่าตัดอัตโนมัติ (รองรับทั้งสลิปพื้นสว่างและธีมมืด)
 function otsu(c) {
   const ctx = c.getContext("2d", { willReadFrequently: true }), d = ctx.getImageData(0, 0, c.width, c.height), px = d.data;
   const hist = new Array(256).fill(0), total = px.length / 4;
@@ -495,23 +497,42 @@ function parseSlipDate(text) {
   return null;
 }
 
+// ---------- สกัดยอดเงิน / ราคา (รองรับทั้งบรรทัดเดียวกัน, บรรทัดถัดไป, สัญลักษณ์ ฿/B, และทศนิยมคลาดเคลื่อน) ----------
 function amountCands(text) {
   const raw = String(text || ""), cands = [];
-  for (const rawLine of raw.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    const noise = /(คงเหลือ|balance|ref|เลขที่|อ้างอิง|fee|ค่าธรรมเนียม|cqr|เวลา|time|\bน\.|\b[ap]m\b)/i.test(line);
-    const kw = /(ยอดโอน|จำนวนเงิน|บาท|thb|amount|total|transfer)/i.test(line);
-    const ms = line.match(/(?:THB|฿)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+\.[0-9]{2})/gi);
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const KW_RE = /(ยอดโอน|จำนวนเงิน|ยอดชำระ|รวมทั้งสิ้น|รวมเงิน|บาท|thb|amount|total|transfer)/i;
+  const NOISE_RE = /(คงเหลือ|balance|ref|เลขที่|อ้างอิง|รหัส|fee|ค่าธรรมเนียม|cqr|เวลา|time|พร้อมเพย์|promptpay|บัญชี|account|โทร|tel|\bน\.|\b[ap]m\b)/i;
+
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx];
+    const prev = idx > 0 ? lines[idx - 1] : "";
+    const prevHasNum = /\d/.test(prev);
+    // ข้ามบรรทัดเลขบัญชี/เบอร์โทรที่มีขีดคั่นหลายช่วง เช่น 123-4-56789-0
+    if (/\d{2,4}-\d{1,4}-\d{3,}/.test(line)) continue;
+
+    const noise = NOISE_RE.test(line) || (!prevHasNum && /(คงเหลือ|balance|fee|ค่าธรรมเนียม)/i.test(prev));
+    const kw = KW_RE.test(line) || (!prevHasNum && /(ยอดโอน|จำนวนเงิน|ยอดชำระ|รวมทั้งสิ้น|amount|total)/i.test(prev));
+
+    // แปลงทศนิยมที่ OCR อ่านผิดเป็นลูกน้ำก่อนคำว่า บาท/THB เช่น "500,00 บาท" -> "500.00 บาท"
+    const cleanLine = line.replace(/([0-9]),([0-9]{2})(?=\s*(?:บาท|THB|฿|$))/gi, "$1.$2");
+
+    const ms = cleanLine.match(/(?:THB|฿|B(?=[0-9]))?\s*(?:[0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+\.[0-9]{2}|[0-9]{1,3}(?:,[0-9]{3})*(?=\s*(?:บาท|THB))|[0-9]+(?=\s*(?:บาท|THB)))/gi);
     if (!ms) continue;
+
     for (const m of ms) {
       const val = parseFloat(m.replace(/[^0-9.]/g, ""));
       if (!(val > 0) || val >= 1e8) continue;
       const dec = /\.[0-9]{2}$/.test(m.trim());
       if (!kw && !dec && ((val >= 2500 && val <= 2600) || (val >= 2020 && val <= 2035))) continue;
-      cands.push({ val, score: (dec ? 4 : 0) + (/(THB|฿|บาท)/i.test(m) ? 4 : 0) + (kw ? 6 : 0) - (noise ? 8 : 0) });
+      const hasUnit = /(THB|฿|บาท)/i.test(m) || /(บาท|THB|฿)/i.test(cleanLine);
+      cands.push({
+        val,
+        score: (dec ? 4 : 0) + (hasUnit ? 4 : 0) + (kw ? 6 : 0) - (noise ? 9 : 0)
+      });
     }
   }
+
   for (const n of raw.match(/\b([0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{2}|[0-9]+\.[0-9]{2})\b/g) || []) {
     const v = parseFloat(n.replace(/,/g, ""));
     if (v > 0 && v < 1e7) cands.push({ val: v, score: -1 });
@@ -540,19 +561,78 @@ function fuzzyIncludes(hay, needle) {
       if (w > 0 && i + w <= hay.length && lev(hay.slice(i, i + w), needle) <= tol) return true;
   return false;
 }
+
+function matchMyTokens(regionText, tokens) {
+  const hay = norm(regionText);
+  if (!hay || !tokens.length) return false;
+  if (!fuzzyIncludes(hay, tokens[0])) return false;
+  if (!tokens[1]) return true;
+  // รองรับทั้งนามสกุลเต็ม (เผื่อ OCR เพี้ยน 1 ตัว) และนามสกุลที่ถูกปิดเป็นตัวย่อ เช่น "สมชาย ใ."
+  const surPrefix = tokens[1].slice(0, Math.min(2, tokens[1].length));
+  return fuzzyIncludes(hay, surPrefix) || hay.includes(tokens[1][0]);
+}
+
+// คืน "income" ถ้าผู้รับตรงชื่อ, "expense" ถ้าไม่ตรง, null ถ้าหาโซนผู้รับในสลิปไม่เจอ
 function detectType(text, myName) {
-  const tokens = String(myName || "").replace(/นางสาว|น\.ส\.|นาย|นาง|mrs?\.?|miss|ms\.?/gi, " ")
+  const tokens = String(myName || "")
+    .replace(/นางสาว|น\.ส\.|น\.ส|นาย|นาง|ด\.ช\.|ด\.ญ\.|mrs?\.?|miss|ms\.?|คุณ/gi, " ")
     .split(/\s+/).map(norm).filter(Boolean);
   if (!tokens.length) return null;
+
   const t = String(text || "");
-  const r = t.search(/ไปยัง|ผู้รับ|\bto\b/i);
-  if (r < 0) return null;
-  let region = t.slice(r + 2, r + 202);
-  const f = region.search(/จาก|ผู้โอน|\bfrom\b/i);
-  if (f > 0) region = region.slice(0, f);
-  const hay = norm(region);
-  const ok = fuzzyIncludes(hay, tokens[0]) && (!tokens[1] || hay.includes(tokens[1].slice(0, 2)));
-  return ok ? "income" : "expense";
+  const STOP_RE = /จำนวนเงิน|ยอดโอน|ยอดชำระ|ค่าธรรมเนียม|รหัสอ้างอิง|เลขที่รายการ|เลขที่อ้างอิง|\bref\b/i;
+
+  // 1) หาคำบ่งชี้ผู้รับโดยตรง (รวมคำที่ OCR ภาษาไทยมักอ่านสระ/วรรณยุกต์เพี้ยน)
+  const r = t.search(/ไปยัง|ไปยง|ไปที่|ไปที|ผู้รับ|ผุ้รับ|ปลายทาง|เข้าบัญชี|รับโอน|(?<![a-z])to(?![a-z])/i);
+  if (r >= 0) {
+    let region = t.slice(r, r + 240);
+    const f = region.slice(4).search(/จาก|ผู้โอน|(?<![a-z])from(?![a-z])/i);
+    if (f > 0) region = region.slice(0, f + 4);
+    const stop = region.search(STOP_RE);
+    if (stop > 0) region = region.slice(0, stop);
+    return matchMyTokens(region, tokens) ? "income" : "expense";
+  }
+
+  // 2) สลิปที่มีคำว่า "จาก / ผู้โอน" แต่ไม่มีคำว่า "ไปยัง" (เช่น KBank ใช้ลูกศร ↓ หรือ OCR อ่านคำว่าไปยังหลุด)
+  const f = t.search(/จาก|ผู้โอน|(?<![a-z])from(?![a-z])/i);
+  if (f >= 0) {
+    let afterFrom = t.slice(f, f + 380);
+    const stop = afterFrom.search(STOP_RE);
+    if (stop > 0) afterFrom = afterFrom.slice(0, stop);
+    const lines = afterFrom.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    // หาบรรทัดเลขบัญชีที่ถูกเซ็นเซอร์ของผู้โอน (เช่น xxx-x-x1234-x หรือ ***1234) เพื่อตัดเข้าโซนผู้รับด้านล่าง
+    const maskIdx = lines.findIndex((l, idx) => idx > 0 && /([xX*•]{2,}|\d{3}-[\dxX*•])/.test(l));
+    if (maskIdx >= 0 && maskIdx + 1 < lines.length) {
+      const senderZone = lines.slice(0, maskIdx + 1).join(" ");
+      const recipZone = lines.slice(maskIdx + 1).join(" ");
+      if (matchMyTokens(recipZone, tokens)) return "income";
+      if (matchMyTokens(senderZone, tokens)) return "expense";
+      return "expense";
+    }
+    if (lines.length >= 3) {
+      const mid = Math.ceil(lines.length / 2);
+      const senderZone = lines.slice(0, mid).join(" ");
+      const recipZone = lines.slice(mid).join(" ");
+      if (matchMyTokens(recipZone, tokens)) return "income";
+      if (matchMyTokens(senderZone, tokens)) return "expense";
+    }
+  }
+
+  // 3) กรณีไม่เจอทั้งคำว่า "จาก" และ "ไปยัง" (เช่น OCR หลุดหัวข้อ): เทียบโซนบน (ผู้โอน) กับโซนล่าง (ผู้รับ)
+  const cut = t.search(STOP_RE);
+  const bodyLines = (cut > 0 ? t.slice(0, cut) : t)
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !/(โอนเงินสำเร็จ|ทำรายการสำเร็จ|ชำระเงินสำเร็จ|สำเร็จ|successful)/i.test(l));
+  if (bodyLines.length >= 3) {
+    const mid = Math.floor(bodyLines.length / 2);
+    const upper = bodyLines.slice(0, mid).join(" ");
+    const lower = bodyLines.slice(mid).join(" ");
+    if (matchMyTokens(lower, tokens)) return "income";
+    if (matchMyTokens(upper, tokens)) return "expense";
+  }
+
+  return null;
 }
 
 // ---------- slip pipeline ----------
@@ -574,15 +654,15 @@ async function processSlip(file, i, n) {
 
     let amount = qr?.amount || null, date = qr?.date || null;
     const t0 = performance.now();
-    let t1 = "", t2 = "";
+    let t1 = "", t2 = "", t3 = "";
     let method = qr?.amount ? "อ่านจาก QR" : "", cands = [];
     if (!(amount && date) || typeAutoOn()) {
-      say(`${tag}${ocrWorkers["tha+eng"] ? "กำลังสแกนยอดเงินและวันที่..." : "กำลังโหลดตัวอ่านภาษาไทยและสแกนสลิป..."}`);
+      say(`${tag}${ocrWorkers["tha+eng"] ? "กำลังสแกนยอดเงินและชื่อผู้รับ..." : "กำลังโหลดตัวอ่านภาษาไทยและสแกนสลิป..."}`);
       for (let k = 1; k <= 3; k++) {
         const sMul = k === 1 ? 1 : 0.8;
         try {
-          t1 = await ocr(cropForOcr(work, 0.2, 0.42, 2.0 * sMul, 1.8, 1.08), "6", "tha+eng");
-          t2 = await ocr(cropForOcr(work, 0.05, 0.95, 1.5 * sMul, 1.55, 1.06), "3", "tha+eng");
+          t1 = await ocr(cropForOcr(work, 0.18, 0.62, 2.0 * sMul, 1.8, 1.08), "6", "tha+eng");
+          t2 = await ocr(cropForOcr(work, 0.03, 0.94, 1.5 * sMul, 1.55, 1.06), "3", "tha+eng");
           break;
         } catch (err) {
           console.error("OCR:", err);
@@ -592,15 +672,27 @@ async function processSlip(file, i, n) {
       cands = [...new Set([...amountCands(t1), ...amountCands(t2)].map((x) => x.val))].slice(0, 5);
       amount = amount || extractAmount(t1) || extractAmount(t2);
       date = date || parseSlipDate(t2) || parseSlipDate(t1);
-      if (!amount) {
-        try { amount = extractAmount(await ocr(otsu(cropForOcr(work, 0.2, 0.42, 1.6, 1, 1)), "6", "eng", "0123456789.,")); } catch {}
+
+      // รอบสำรอง Otsu ขาว-ดำกลับสีอัตโนมัติ (ช่วยสลิปธีมมืดหรือตัวอักษรจาง)
+      const needName = typeAutoOn() && !(detectType(t2, myNameEl.value) ?? detectType(t1, myNameEl.value));
+      if (!amount || needName) {
+        try {
+          t3 = await ocr(otsu(cropForOcr(work, 0.18, 0.66, 1.8, 1.2, 1.0)), "6", "tha+eng");
+          if (!amount) {
+            amount = extractAmount(t3);
+            cands = [...new Set([...cands, ...amountCands(t3).map((x) => x.val)])].slice(0, 5);
+          }
+          if (!date) date = parseSlipDate(t3);
+        } catch {}
       }
       method = "OCR แบบเดียวกับคอม";
     }
     let info = `${method || "-"} · ${((performance.now() - t0) / 1000).toFixed(1)} วิ`;
 
     const isAuto = typeEl.value === "auto";
-    const autoType = typeAutoOn() ? (detectType(t2, myNameEl.value) ?? detectType(t1, myNameEl.value)) : null;
+    const autoType = typeAutoOn()
+      ? (detectType(t2, myNameEl.value) ?? detectType(t1, myNameEl.value) ?? detectType(t3, myNameEl.value))
+      : null;
     const resolvedType = isAuto ? (autoType || "expense") : typeEl.value;
     pendingType = resolvedType;
     if (isAuto) info += ` · ประเภท: ${resolvedType === "income" ? "รายรับ" : "รายจ่าย"} (${autoType ? "ตามชื่อผู้รับ" : myNameEl.value.trim() ? "หาชื่อผู้รับไม่เจอ → รายจ่าย" : "ยังไม่ได้กรอกชื่อ → รายจ่าย"})`;
