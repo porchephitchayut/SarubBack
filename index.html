@@ -25,9 +25,14 @@
       <input type="text" id="roomCodeInput" placeholder="รหัสห้อง เช่น group-01" value="sarup-thuean-01">
       <button type="button" class="btn-export" id="joinRoomBtn">เข้าห้อง / ซิงก์</button>
       <label class="auto-add-toggle">
-        <input type="checkbox" id="autoAddOnSlip">
-        <span>เพิ่มยอดให้เองทันที (ข้ามการตรวจและเลือกรายรับ/รายจ่าย)</span>
+        <input type="checkbox" id="autoAddOnSlip" checked>
+        <span>เพิ่มยอดให้เองทันทีเมื่อ Add สลิป</span>
       </label>
+      <label class="auto-add-toggle">
+        <input type="checkbox" id="autoTypeOn">
+        <span>เลือกประเภทอัตโนมัติจากชื่อผู้รับ (ตรงกับชื่อนี้ = รายรับ, ไม่ตรง = รายจ่าย)</span>
+      </label>
+      <input type="text" id="myNameInput" placeholder="ชื่อ-นามสกุลจริงของคุณ เช่น สมชาย ใจดี">
     </div>
   </section>
 
@@ -150,6 +155,20 @@ const resetForm = () => {
   form.reset(); dateEl.value = todayStr(); currentSlip = ""; previewBox.hidden = true; chipsEl.innerHTML = "";
 };
 dateEl.value = todayStr();
+const autoTypeEl = $("autoTypeOn"), myNameEl = $("myNameInput");
+try {
+  myNameEl.value = localStorage.getItem("sarup_my_name") || "";
+  autoTypeEl.checked = localStorage.getItem("sarup_auto_type") === "1";
+} catch {}
+const saveTypePrefs = () => {
+  try {
+    localStorage.setItem("sarup_my_name", myNameEl.value.trim());
+    localStorage.setItem("sarup_auto_type", autoTypeEl.checked ? "1" : "0");
+  } catch {}
+};
+myNameEl.addEventListener("input", saveTypePrefs);
+autoTypeEl.addEventListener("change", saveTypePrefs);
+const typeAutoOn = () => autoTypeEl.checked && !!myNameEl.value.trim();
 const chipsEl = $("amountChips");
 const showChips = (list) => {
   chipsEl.innerHTML = list.map((v) => `<button type="button" class="btn-ghost" data-amt="${v}">${fmt(v)}</button>`).join("");
@@ -211,8 +230,8 @@ async function sync(showMsg = false, background = false) {
     if (r !== room || busyWrites > 0) return;
     const ids = new Set(cloud.map((e) => e.id));
     const stillPending = [];
-    for (const p of entries.filter((e) => e.pending && !ids.has(e.id))) {
-      try { await cloudUpsert(p, r); cloud.unshift({ ...p, pending: false }); }
+    for (const p of entries.filter((e) => e.pending)) {
+      try { await cloudUpsert(p, r); const k = cloud.findIndex((c) => c.id === p.id); if (k >= 0) cloud.splice(k, 1); cloud.unshift({ ...p, pending: false }); }
       catch { stillPending.push(p); }
     }
     entries = [...stillPending, ...cloud];
@@ -223,6 +242,17 @@ async function sync(showMsg = false, background = false) {
     console.error(err);
     if (showMsg) say(`เชื่อม Supabase ไม่สำเร็จ (${err.message}) — แสดงข้อมูลในเครื่องแทน`);
   }
+}
+
+async function updateEntry(id, patch) {
+  const e = entries.find((x) => x.id === id);
+  if (!e) return;
+  Object.assign(e, patch);
+  saveLocal(); render();
+  busyWrites++;
+  try { await cloudUpsert(e, room); delete e.pending; }
+  catch (err) { console.error(err); e.pending = true; say(`แก้ในเครื่องแล้ว แต่ซิงก์ไม่สำเร็จ (${err.message})`); }
+  finally { busyWrites--; saveLocal(); }
 }
 
 async function addEntry(entry) {
@@ -252,9 +282,9 @@ function render() {
       <tr>
         <td>${esc(e.date)}</td>
         <td><div class="entry-title">${esc(e.category)}</div>${e.note ? `<div class="entry-note">${esc(e.note)}</div>` : ""}</td>
-        <td><span class="badge ${e.type}">${e.type === "income" ? "รายรับ" : "รายจ่าย"}</span></td>
+        <td><button type="button" class="badge ${e.type}" data-toggle="${esc(e.id)}" title="กดเพื่อสลับรายรับ/รายจ่าย">${e.type === "income" ? "รายรับ" : "รายจ่าย"} ⇄</button></td>
         <td>${e.slipDataUrl ? `<button type="button" class="slip-thumb-btn" data-id="${esc(e.id)}"><img src="${esc(safeImg(e.slipDataUrl))}" alt="สลิป" loading="lazy"></button>` : `<span class="muted">-</span>`}</td>
-        <td class="num ${e.type}">${e.type === "income" ? "+" : "-"}${fmt(e.amount)}</td>
+        <td class="num ${e.type}" data-edit="${esc(e.id)}" title="กดเพื่อแก้ยอด" style="cursor:pointer">${e.type === "income" ? "+" : "-"}${fmt(e.amount)}</td>
         <td><button type="button" class="btn-delete" data-del="${esc(e.id)}">ลบ</button></td>
       </tr>`).join("")
     : `<tr><td colspan="6" class="empty-row">ยังไม่มีรายการสลิปในห้อง "${esc(room)}" แนบรูปสลิปเพื่อเริ่มได้เลย</td></tr>`;
@@ -446,6 +476,40 @@ function amountCands(text) {
 }
 const extractAmount = (t) => amountCands(t)[0]?.val ?? null;
 
+// ---------- ตรวจชื่อผู้รับ -> รายรับ/รายจ่าย ----------
+const norm = (x) => String(x || "").toLowerCase().replace(/[^\u0E00-\u0E7Fa-z0-9]/g, "");
+function lev(a, b) {
+  const m = a.length, n = b.length;
+  const d = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);
+  for (let j = 1; j <= n; j++) d[0][j] = j;
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[m][n];
+}
+function fuzzyIncludes(hay, needle) {
+  if (!needle) return true;
+  const L = needle.length, tol = L >= 4 ? 1 : 0;
+  for (let i = 0; i < hay.length; i++)
+    for (const w of [L - tol, L, L + tol])
+      if (w > 0 && i + w <= hay.length && lev(hay.slice(i, i + w), needle) <= tol) return true;
+  return false;
+}
+// คืน "income" ถ้าผู้รับตรงชื่อ, "expense" ถ้าไม่ตรง, null ถ้าหาช่องผู้รับในสลิปไม่เจอ
+function detectType(text, myName) {
+  const tokens = String(myName || "").replace(/นางสาว|น\.ส\.|นาย|นาง|mrs?\.?|miss|ms\.?/gi, " ")
+    .split(/\s+/).map(norm).filter(Boolean);
+  if (!tokens.length) return null;
+  const t = String(text || "");
+  const r = t.search(/ไปยัง|ผู้รับ|\bto\b/i);
+  if (r < 0) return null;
+  let region = t.slice(r + 2, r + 202);
+  const f = region.search(/จาก|ผู้โอน|\bfrom\b/i);
+  if (f > 0) region = region.slice(0, f);
+  const hay = norm(region);
+  const ok = fuzzyIncludes(hay, tokens[0]) && (!tokens[1] || hay.includes(tokens[1].slice(0, 2)));
+  return ok ? "income" : "expense";
+}
+
 // ---------- slip pipeline ----------
 const isDuplicateRef = (ref) => !!ref && entries.some((e) => String(e.note || "").includes(ref));
 
@@ -465,22 +529,36 @@ async function processSlip(file, i, n) {
 
   let amount = qr?.amount || null, date = qr?.date || null;
   const t0 = performance.now();
+  let t1 = "", t2 = "";
   let method = qr?.amount ? "อ่านจาก QR" : "", sure = !!qr?.amount, cands = [];
-  if (!(amount && date)) {
+  if (!(amount && date) || typeAutoOn()) {
     say(`${tag}กำลังสแกนยอดเงินและวันที่...`);
     const AMT = () => cropForOcr(img, 0.2, 0.42, 2.5, "grayscale(1) contrast(1.8) brightness(1.08)");
     const FULL = () => cropForOcr(img, 0.05, 0.95, 2, "grayscale(1) contrast(1.55) brightness(1.06)");
-    try {
-      const t1 = await ocr(AMT(), "6", "tha+eng");
-      const t2 = await ocr(FULL(), "3", "tha+eng");
-      cands = [...new Set([...amountCands(t1), ...amountCands(t2)].map((x) => x.val))].slice(0, 5);
-      amount = amount || extractAmount(t1) || extractAmount(t2);
-      date = date || parseSlipDate(t2) || parseSlipDate(t1);
-      method = "OCR แบบเดียวกับคอม";
-    } catch (err) { console.error("OCR:", err); method += " (ผิดพลาด)"; }
+    // มือถือช้า/หลุดได้: ลองซ้ำสูงสุด 3 ครั้ง แล้วมีทางสำรองสุดท้ายเสมอ
+    for (let k = 1; k <= 3; k++) {
+      try {
+        t1 = await ocr(AMT(), "6", "tha+eng");
+        t2 = await ocr(FULL(), "3", "tha+eng");
+        break;
+      } catch (err) {
+        console.error("OCR:", err);
+        if (k < 3) say(`${tag}อ่านสลิปไม่สำเร็จ กำลังลองใหม่ (${k + 1}/3)...`);
+      }
+    }
+    cands = [...new Set([...amountCands(t1), ...amountCands(t2)].map((x) => x.val))].slice(0, 5);
+    amount = amount || extractAmount(t1) || extractAmount(t2);
+    date = date || parseSlipDate(t2) || parseSlipDate(t1);
+    if (!amount) {
+      try { amount = extractAmount(await ocr(otsu(cropForOcr(img, 0.2, 0.42, 2, "grayscale(1)")), "6", "eng", "0123456789.,")); } catch {}
+    }
+    method = "OCR แบบเดียวกับคอม";
   }
-  const info = `${method || "-"} · ${((performance.now() - t0) / 1000).toFixed(1)} วิ`;
+  let info = `${method || "-"} · ${((performance.now() - t0) / 1000).toFixed(1)} วิ`;
 
+  const autoType = typeAutoOn() ? (detectType(t2, myNameEl.value) ?? detectType(t1, myNameEl.value)) : null;
+  if (autoType) typeEl.value = autoType;
+  if (typeAutoOn()) info += ` · ประเภท: ${autoType ? (autoType === "income" ? "รายรับ" : "รายจ่าย") + " (ตามชื่อผู้รับ)" : "ตามที่เลือก (หาชื่อผู้รับไม่เจอ)"}`;
   if (date) dateEl.value = date;
   if (!amount) {
     say(`${tag}${qr ? `อ่าน QR ได้ (${qr.noteText}) แต่` : ""}สแกนไม่พบยอดเงินชัดเจน กรุณากรอกยอดเงินแล้วกดบันทึกลงบัญชี [${info}]`);
@@ -559,6 +637,20 @@ form.addEventListener("submit", async (e) => {
 });
 
 body.addEventListener("click", async (e) => {
+  const tg = e.target.closest("[data-toggle]");
+  if (tg) {
+    const x = entries.find((i) => i.id === tg.dataset.toggle);
+    if (x) updateEntry(x.id, { type: x.type === "income" ? "expense" : "income" });
+    return;
+  }
+  const ed = e.target.closest("[data-edit]");
+  if (ed) {
+    const x = entries.find((i) => i.id === ed.dataset.edit);
+    if (!x) return;
+    const v = parseFloat(String(prompt("แก้จำนวนเงิน (บาท)", x.amount) ?? "").replace(/,/g, ""));
+    if (v > 0) updateEntry(x.id, { amount: v });
+    return;
+  }
   const del = e.target.closest("[data-del]");
   if (del) {
     if (!confirm("ลบรายการนี้?")) return;
