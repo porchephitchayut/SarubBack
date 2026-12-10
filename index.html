@@ -28,11 +28,6 @@
         <input type="checkbox" id="autoAddOnSlip" checked>
         <span>เพิ่มยอดให้เองทันทีเมื่อ Add สลิป</span>
       </label>
-      <label class="auto-add-toggle">
-        <input type="checkbox" id="autoTypeOn">
-        <span>เลือกประเภทอัตโนมัติจากชื่อผู้รับ (ตรงกับชื่อนี้ = รายรับ, ไม่ตรง = รายจ่าย)</span>
-      </label>
-      <input type="text" id="myNameInput" placeholder="ชื่อ-นามสกุลจริงของคุณ เช่น สมชาย ใจดี">
     </div>
   </section>
 
@@ -45,6 +40,12 @@
   <section class="workspace-grid" id="summary">
     <form class="panel slip-form" id="slipForm">
       <h2 class="panel-title">Add สลิป / เพิ่มยอดอัตโนมัติ</h2>
+
+      <div id="typeLock" role="group" aria-label="ล็อกประเภทรายการ" style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn-ghost" data-lock="income">รายรับเท่านั้น</button>
+        <button type="button" class="btn-ghost" data-lock="expense">รายจ่ายเท่านั้น</button>
+        <button type="button" class="btn-ghost" data-lock="auto">อัตโนมัติ</button>
+      </div>
 
       <div class="field-group">
         <label for="slipImage">อัปโหลดหรือวางรูปสลิป (เลือกได้หลายรูป)</label>
@@ -62,7 +63,13 @@
         <select id="slipType" required>
           <option value="expense">รายจ่าย</option>
           <option value="income">รายรับ</option>
+          <option value="auto">อัตโนมัติ (ตามชื่อผู้รับ)</option>
         </select>
+      </div>
+
+      <div class="field-group" id="myNameBox" hidden>
+        <label for="myNameInput">ชื่อ-นามสกุลจริงของคุณ (ผู้รับตรงชื่อนี้ = รายรับ, ไม่ตรง = รายจ่าย)</label>
+        <input type="text" id="myNameInput" placeholder="เช่น สมชาย ใจดี">
       </div>
 
       <div class="field-row">
@@ -139,7 +146,7 @@ const roomInput = $("roomCodeInput"), autoAdd = $("autoAddOnSlip"), form = $("sl
   modal = $("slipModal"), modalImg = $("modalSlipImg");
 
 let room = (roomInput.value || DEFAULT_ROOM).trim();
-let entries = [], currentSlip = "", scanning = false, busyWrites = 0, ocrWorkers = {};
+let entries = [], currentSlip = "", scanning = false, busyWrites = 0, ocrWorkers = {}, pendingType = null;
 
 // ---------- helpers ----------
 const todayStr = () => {
@@ -152,23 +159,36 @@ const safeImg = (u) => (/^data:image\/(jpeg|png|webp|gif);base64,/.test(u || "")
 const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 const say = (t) => (statusEl.textContent = t);
 const resetForm = () => {
-  form.reset(); dateEl.value = todayStr(); currentSlip = ""; previewBox.hidden = true; chipsEl.innerHTML = "";
+  const keepType = typeEl.value, keepName = myNameEl.value;
+  form.reset(); typeEl.value = keepType; myNameEl.value = keepName; syncNameBox();
+  dateEl.value = todayStr(); currentSlip = ""; pendingType = null; previewBox.hidden = true; chipsEl.innerHTML = "";
 };
 dateEl.value = todayStr();
-const autoTypeEl = $("autoTypeOn"), myNameEl = $("myNameInput");
-try {
-  myNameEl.value = localStorage.getItem("sarup_my_name") || "";
-  autoTypeEl.checked = localStorage.getItem("sarup_auto_type") === "1";
-} catch {}
-const saveTypePrefs = () => {
-  try {
-    localStorage.setItem("sarup_my_name", myNameEl.value.trim());
-    localStorage.setItem("sarup_auto_type", autoTypeEl.checked ? "1" : "0");
-  } catch {}
-};
-myNameEl.addEventListener("input", saveTypePrefs);
-autoTypeEl.addEventListener("change", saveTypePrefs);
-const typeAutoOn = () => autoTypeEl.checked && !!myNameEl.value.trim();
+const myNameEl = $("myNameInput"), myNameBox = $("myNameBox");
+try { myNameEl.value = localStorage.getItem("sarup_my_name") || ""; } catch {}
+myNameEl.addEventListener("input", () => { try { localStorage.setItem("sarup_my_name", myNameEl.value.trim()); } catch {} });
+const syncNameBox = () => { myNameBox.hidden = typeEl.value !== "auto"; };
+typeEl.addEventListener("change", syncNameBox);
+const typeAutoOn = () => typeEl.value === "auto" && !!myNameEl.value.trim();
+// ปุ่มล็อกประเภท: ผูกกับช่อง "ประเภทรายการ" และจำค่าไว้ในเครื่อง
+try { const v = localStorage.getItem("sarup_type_lock"); if (["income", "expense", "auto"].includes(v)) typeEl.value = v; } catch {}
+const paintLock = () => document.querySelectorAll("[data-lock]").forEach((b) => {
+  const on = b.dataset.lock === typeEl.value;
+  b.setAttribute("aria-pressed", on);
+  b.style.outline = on ? "2px solid currentColor" : "";
+  b.style.fontWeight = on ? "700" : "";
+});
+$("typeLock").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-lock]");
+  if (!b) return;
+  typeEl.value = b.dataset.lock;
+  typeEl.dispatchEvent(new Event("change"));
+});
+typeEl.addEventListener("change", () => {
+  paintLock();
+  try { localStorage.setItem("sarup_type_lock", typeEl.value); } catch {}
+});
+syncNameBox(); paintLock();
 const chipsEl = $("amountChips");
 const showChips = (list) => {
   chipsEl.innerHTML = list.map((v) => `<button type="button" class="btn-ghost" data-amt="${v}">${fmt(v)}</button>`).join("");
@@ -556,9 +576,11 @@ async function processSlip(file, i, n) {
   }
   let info = `${method || "-"} · ${((performance.now() - t0) / 1000).toFixed(1)} วิ`;
 
+  const isAuto = typeEl.value === "auto";
   const autoType = typeAutoOn() ? (detectType(t2, myNameEl.value) ?? detectType(t1, myNameEl.value)) : null;
-  if (autoType) typeEl.value = autoType;
-  if (typeAutoOn()) info += ` · ประเภท: ${autoType ? (autoType === "income" ? "รายรับ" : "รายจ่าย") + " (ตามชื่อผู้รับ)" : "ตามที่เลือก (หาชื่อผู้รับไม่เจอ)"}`;
+  const resolvedType = isAuto ? (autoType || "expense") : typeEl.value;
+  pendingType = resolvedType;
+  if (isAuto) info += ` · ประเภท: ${resolvedType === "income" ? "รายรับ" : "รายจ่าย"} (${autoType ? "ตามชื่อผู้รับ" : myNameEl.value.trim() ? "หาชื่อผู้รับไม่เจอ → รายจ่าย" : "ยังไม่ได้กรอกชื่อ → รายจ่าย"})`;
   if (date) dateEl.value = date;
   if (!amount) {
     say(`${tag}${qr ? `อ่าน QR ได้ (${qr.noteText}) แต่` : ""}สแกนไม่พบยอดเงินชัดเจน กรุณากรอกยอดเงินแล้วกดบันทึกลงบัญชี [${info}]`);
@@ -571,7 +593,7 @@ async function processSlip(file, i, n) {
 
   const finalDate = dateEl.value || todayStr();
   await addEntry({
-    id: newId(), type: typeEl.value, amount, date: finalDate, category: catEl.value.trim(),
+    id: newId(), type: resolvedType, amount, date: finalDate, category: catEl.value.trim(),
     note: noteEl.value.trim() || qr?.noteText || "เพิ่มอัตโนมัติจากรูปสลิป", slipDataUrl: currentSlip
   });
   say(`${tag}เพิ่มยอด ${fmt(amount)} (วันที่ ${finalDate}) เข้าห้อง "${room}" แล้ว [${info}]`);
@@ -627,7 +649,7 @@ form.addEventListener("submit", async (e) => {
   submitBtn.disabled = true;
   try {
     await addEntry({
-      id: newId(), type: typeEl.value, amount, date: dateEl.value || todayStr(),
+      id: newId(), type: typeEl.value === "auto" ? (pendingType || "expense") : typeEl.value, amount, date: dateEl.value || todayStr(),
       category: catEl.value.trim() || "รายการทั่วไป", note: noteEl.value.trim(), slipDataUrl: currentSlip
     });
     resetForm();
