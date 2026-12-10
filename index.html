@@ -1,927 +1,527 @@
 <!DOCTYPE html>
 <html lang="th">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>สรุปเถื่อน</title>
-  <link rel="stylesheet" href="styles.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>สรุปเถื่อน</title>
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<nav class="navbar" aria-label="Primary Navigation">
+  <a href="./" class="nav-logo"><span>สรุปเถื่อน</span></a>
+</nav>
 
-  <nav class="navbar" aria-label="Primary Navigation">
-    <a href="" class="nav-logo">
-      <span>สรุปเถื่อน</span>
-    </a>
-  </nav>
-
-  <main class="ledger-app" id="home">
-    <section class="panel share-bar" aria-label="แชร์ข้อมูลร่วมกัน">
-      <div class="share-info">
-        <strong>ห้องบัญชีร่วมกัน (Shared Data)</strong>
-        <span class="share-hint">ใช้วง/รหัสห้องเดียวกันเพื่อแชร์รายการและยอดรวมข้ามอุปกรณ์ผ่าน Supabase</span>
-      </div>
-      <div class="share-controls">
-        <input type="text" id="roomCodeInput" placeholder="รหัสห้อง เช่น group-01" value="sarup-thuean-01">
-        <button type="button" class="btn-export" id="joinRoomBtn">เข้าห้อง / ซิงก์</button>
-        <label class="auto-add-toggle">
-          <input type="checkbox" id="autoAddOnSlip" checked>
-          <span>เพิ่มยอดให้เองทันทีเมื่อ Add สลิป</span>
-        </label>
-      </div>
-    </section>
-
-    <section class="summary-grid" aria-label="สรุปยอดบัญชี">
-      <div class="stat-card">
-        <span class="stat-label">รายรับรวม</span>
-        <strong class="stat-value income" id="totalIncome">฿0.00</strong>
-      </div>
-      <div class="stat-card">
-        <span class="stat-label">รายจ่ายรวม</span>
-        <strong class="stat-value expense" id="totalExpense">฿0.00</strong>
-      </div>
-      <div class="stat-card">
-        <span class="stat-label">ยอดคงเหลือ</span>
-        <strong class="stat-value balance" id="netBalance">฿0.00</strong>
-      </div>
-    </section>
-
-    <section class="workspace-grid" id="summary">
-      <form class="panel slip-form" id="slipForm">
-        <h2 class="panel-title">Add สลิป / เพิ่มยอดอัตโนมัติ</h2>
-
-        <div class="field-group">
-          <label for="slipImage">อัปโหลดหรือวางรูปสลิป (.jpg / .png — เลือกได้หลายรูป)</label>
-          <input type="file" id="slipImage" accept="image/*" multiple>
-          <p class="ocr-status" id="ocrStatus" aria-live="polite"></p>
-          <div class="slip-preview" id="slipPreviewBox" hidden>
-            <img id="slipPreviewImg" alt="ตัวอย่างรูปสลิป">
-            <button type="button" class="btn-ghost" id="clearSlipBtn">ลบรูปสลิป</button>
-          </div>
-        </div>
-
-        <div class="field-group">
-          <label for="slipType">ประเภทรายการ</label>
-          <select id="slipType" required>
-            <option value="expense">รายจ่าย</option>
-            <option value="income">รายรับ</option>
-          </select>
-        </div>
-
-        <div class="field-row">
-          <div class="field-group">
-            <label for="slipAmount">จำนวนเงิน (บาท)</label>
-            <input type="number" id="slipAmount" step="0.01" min="0.01" placeholder="0.00" required>
-          </div>
-          <div class="field-group">
-            <label for="slipDate">วันที่</label>
-            <input type="date" id="slipDate" required>
-          </div>
-        </div>
-
-        <div class="field-group">
-          <label for="slipCategory">หมวดหมู่ / ผู้ส่ง-ผู้รับ</label>
-          <input type="text" id="slipCategory" placeholder="เช่น สลิปโอนจ่าย, ค่าอาหาร" required>
-        </div>
-
-        <div class="field-group">
-          <label for="slipNote">ผู้เพิ่มรายการ / หมายเหตุ</label>
-          <input type="text" id="slipNote" placeholder="เช่น ชื่อคนส่งสลิป">
-        </div>
-
-        <button type="submit" class="btn-primary" id="submitSlipBtn">บันทึกลงบัญชี</button>
-      </form>
-
-      <div class="panel ledger-panel">
-        <div class="panel-header">
-          <h2 class="panel-title">รายการสลิปและบัญชีร่วม</h2>
-          <div class="filter-actions">
-            <select id="filterType" aria-label="กรองประเภทรายการ">
-              <option value="all">ทั้งหมด</option>
-              <option value="income">เฉพาะรายรับ</option>
-              <option value="expense">เฉพาะรายจ่าย</option>
-            </select>
-            <button type="button" class="btn-export" id="exportCsvBtn">ส่งออก CSV</button>
-          </div>
-        </div>
-
-        <div class="table-wrap">
-          <table class="ledger-table">
-            <thead>
-              <tr>
-                <th>วันที่</th>
-                <th>หมวดหมู่ / รายการ</th>
-                <th>ประเภท</th>
-                <th>สลิป</th>
-                <th class="num">จำนวนเงิน</th>
-                <th>จัดการ</th>
-              </tr>
-            </thead>
-            <tbody id="ledgerBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <div class="slip-modal" id="slipModal" hidden>
-    <div class="slip-modal-backdrop" id="closeSlipModal"></div>
-    <div class="slip-modal-card">
-      <button type="button" class="modal-close" id="closeSlipModalBtn" aria-label="ปิด">✕</button>
-      <img id="modalSlipImg" alt="รูปสลิปขยายใหญ่">
-      <p id="modalSlipCaption"></p>
+<main class="ledger-app" id="home">
+  <section class="panel share-bar" aria-label="แชร์ข้อมูลร่วมกัน">
+    <div class="share-info">
+      <strong>ห้องบัญชีร่วมกัน (Shared Data)</strong>
+      <span class="share-hint">ใช้รหัสห้องเดียวกันเพื่อแชร์รายการและยอดรวมข้ามอุปกรณ์ผ่าน Supabase</span>
     </div>
+    <div class="share-controls">
+      <input type="text" id="roomCodeInput" placeholder="รหัสห้อง เช่น group-01" value="sarup-thuean-01">
+      <button type="button" class="btn-export" id="joinRoomBtn">เข้าห้อง / ซิงก์</button>
+      <label class="auto-add-toggle">
+        <input type="checkbox" id="autoAddOnSlip" checked>
+        <span>เพิ่มยอดให้เองทันทีเมื่อ Add สลิป</span>
+      </label>
+    </div>
+  </section>
+
+  <section class="summary-grid" aria-label="สรุปยอดบัญชี">
+    <div class="stat-card"><span class="stat-label">รายรับรวม</span><strong class="stat-value income" id="totalIncome">฿0.00</strong></div>
+    <div class="stat-card"><span class="stat-label">รายจ่ายรวม</span><strong class="stat-value expense" id="totalExpense">฿0.00</strong></div>
+    <div class="stat-card"><span class="stat-label">ยอดคงเหลือ</span><strong class="stat-value balance" id="netBalance">฿0.00</strong></div>
+  </section>
+
+  <section class="workspace-grid" id="summary">
+    <form class="panel slip-form" id="slipForm">
+      <h2 class="panel-title">Add สลิป / เพิ่มยอดอัตโนมัติ</h2>
+
+      <div class="field-group">
+        <label for="slipImage">อัปโหลดหรือวางรูปสลิป (เลือกได้หลายรูป)</label>
+        <input type="file" id="slipImage" accept="image/*" multiple>
+        <p class="ocr-status" id="ocrStatus" aria-live="polite"></p>
+        <div class="slip-preview" id="slipPreviewBox" hidden>
+          <img id="slipPreviewImg" alt="ตัวอย่างรูปสลิป">
+          <button type="button" class="btn-ghost" id="clearSlipBtn">ลบรูปสลิป</button>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label for="slipType">ประเภทรายการ</label>
+        <select id="slipType" required>
+          <option value="expense">รายจ่าย</option>
+          <option value="income">รายรับ</option>
+        </select>
+      </div>
+
+      <div class="field-row">
+        <div class="field-group">
+          <label for="slipAmount">จำนวนเงิน (บาท)</label>
+          <input type="number" id="slipAmount" step="0.01" min="0.01" placeholder="0.00" inputmode="decimal" required>
+        </div>
+        <div class="field-group">
+          <label for="slipDate">วันที่</label>
+          <input type="date" id="slipDate" required>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label for="slipCategory">หมวดหมู่ / ผู้ส่ง-ผู้รับ</label>
+        <input type="text" id="slipCategory" placeholder="เช่น สลิปโอนจ่าย, ค่าอาหาร" required>
+      </div>
+
+      <div class="field-group">
+        <label for="slipNote">ผู้เพิ่มรายการ / หมายเหตุ</label>
+        <input type="text" id="slipNote" placeholder="เช่น ชื่อคนส่งสลิป">
+      </div>
+
+      <button type="submit" class="btn-primary" id="submitSlipBtn">บันทึกลงบัญชี</button>
+    </form>
+
+    <div class="panel ledger-panel">
+      <div class="panel-header">
+        <h2 class="panel-title">รายการสลิปและบัญชีร่วม</h2>
+        <div class="filter-actions">
+          <select id="filterType" aria-label="กรองประเภทรายการ">
+            <option value="all">ทั้งหมด</option>
+            <option value="income">เฉพาะรายรับ</option>
+            <option value="expense">เฉพาะรายจ่าย</option>
+          </select>
+          <button type="button" class="btn-export" id="exportCsvBtn">ส่งออก CSV</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="ledger-table">
+          <thead>
+            <tr><th>วันที่</th><th>หมวดหมู่ / รายการ</th><th>ประเภท</th><th>สลิป</th><th class="num">จำนวนเงิน</th><th>จัดการ</th></tr>
+          </thead>
+          <tbody id="ledgerBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="slip-modal" id="slipModal" hidden>
+  <div class="slip-modal-backdrop" id="closeSlipModal"></div>
+  <div class="slip-modal-card">
+    <button type="button" class="modal-close" id="closeSlipModalBtn" aria-label="ปิด">✕</button>
+    <img id="modalSlipImg" alt="รูปสลิปขยายใหญ่">
+    <p id="modalSlipCaption"></p>
   </div>
+</div>
 
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script>
-    const SUPABASE_URL = "https://fgtobtwxjgzlszqklrhz.supabase.co";
-    const SUPABASE_ANON_KEY = "sb_publishable_pAwwb9V8n0pAZwcJ8FbaMg_n4r-5XEn";
-    const HAS_CLOUD_SYNC = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+<script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+"use strict";
+const SUPABASE_URL = "https://fgtobtwxjgzlszqklrhz.supabase.co";
+const SUPABASE_KEY = "sb_publishable_pAwwb9V8n0pAZwcJ8FbaMg_n4r-5XEn";
+const DEFAULT_ROOM = "sarup-thuean-01";
+const TESS_SRC = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
 
-    const roomCodeInput = document.getElementById("roomCodeInput");
-    const joinRoomBtn = document.getElementById("joinRoomBtn");
-    const autoAddOnSlipEl = document.getElementById("autoAddOnSlip");
-    const slipForm = document.getElementById("slipForm");
-    const submitSlipBtn = document.getElementById("submitSlipBtn");
-    const slipTypeEl = document.getElementById("slipType");
-    const slipAmountEl = document.getElementById("slipAmount");
-    const slipDateEl = document.getElementById("slipDate");
-    const slipCategoryEl = document.getElementById("slipCategory");
-    const slipNoteEl = document.getElementById("slipNote");
-    const slipImageEl = document.getElementById("slipImage");
-    const ocrStatusEl = document.getElementById("ocrStatus");
-    const slipPreviewBox = document.getElementById("slipPreviewBox");
-    const slipPreviewImg = document.getElementById("slipPreviewImg");
-    const clearSlipBtn = document.getElementById("clearSlipBtn");
-    const filterTypeEl = document.getElementById("filterType");
-    const ledgerBody = document.getElementById("ledgerBody");
-    const exportCsvBtn = document.getElementById("exportCsvBtn");
-    const slipModal = document.getElementById("slipModal");
-    const modalSlipImg = document.getElementById("modalSlipImg");
-    const modalSlipCaption = document.getElementById("modalSlipCaption");
+const $ = (id) => document.getElementById(id);
+const roomInput = $("roomCodeInput"), autoAdd = $("autoAddOnSlip"), form = $("slipForm"),
+  submitBtn = $("submitSlipBtn"), typeEl = $("slipType"), amountEl = $("slipAmount"),
+  dateEl = $("slipDate"), catEl = $("slipCategory"), noteEl = $("slipNote"),
+  fileEl = $("slipImage"), statusEl = $("ocrStatus"), previewBox = $("slipPreviewBox"),
+  previewImg = $("slipPreviewImg"), filterEl = $("filterType"), body = $("ledgerBody"),
+  modal = $("slipModal"), modalImg = $("modalSlipImg");
 
-    let currentRoom = (roomCodeInput.value || "sarup-thuean-01").trim();
-    let entries = [];
-    let currentSlipDataUrl = "";
-    let isScanningSlip = false;
-    let ocrWorkerPromise = null;
+let room = (roomInput.value || DEFAULT_ROOM).trim();
+let entries = [], currentSlip = "", scanning = false, busyWrites = 0, ocrWorker = null;
 
-    const storageKeyForRoom = (room) => `sarup_thuean_shared_${room}`;
-    slipDateEl.valueAsDate = new Date();
+// ---------- helpers ----------
+const todayStr = () => {
+  const d = new Date(), p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+const fmt = (n) => "฿" + Number(n || 0).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+const safeImg = (u) => (/^data:image\/(jpeg|png|webp|gif);base64,/.test(u || "") ? u : "");
+const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+const say = (t) => (statusEl.textContent = t);
+const resetForm = () => {
+  form.reset(); dateEl.value = todayStr(); currentSlip = ""; previewBox.hidden = true;
+};
+dateEl.value = todayStr();
 
-    const formatMoney = (num) =>
-      "฿" + Number(num || 0).toLocaleString("th-TH", {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
-      });
+// ---------- storage (local + Supabase) ----------
+const lsKey = (r) => `sarup_thuean_shared_${r}`;
+function loadLocal(r) {
+  try { const v = JSON.parse(localStorage.getItem(lsKey(r)) || "[]"); return Array.isArray(v) ? v : []; }
+  catch { return []; }
+}
+function saveLocal() {
+  const tryWrite = (list) => { try { localStorage.setItem(lsKey(room), JSON.stringify(list)); return true; } catch { return false; } };
+  if (tryWrite(entries)) return;
+  // พื้นที่เต็ม: เก็บรูปเฉพาะ 10 รายการล่าสุด
+  entries = entries.map((e, i) => (i < 10 ? e : { ...e, slipDataUrl: "" }));
+  if (tryWrite(entries)) say("พื้นที่ในเครื่องเต็ม จึงตัดรูปสลิปเก่าออกจากข้อมูลสำรอง");
+}
 
-    function supabaseHeaders(prefer = "return=representation") {
-      return {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        "Content-Type": "application/json",
-        Prefer: prefer
-      };
+async function sb(path, { method = "GET", prefer = "return=minimal", body } = {}) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    method,
+    headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}`, "Content-Type": "application/json", Prefer: prefer },
+    body: body && JSON.stringify(body)
+  });
+  if (!res.ok) throw new Error(`Supabase ${method} ${res.status}: ${await res.text().catch(() => "")}`);
+  return method === "GET" ? res.json() : null;
+}
+const toEntry = (r) => ({
+  id: String(r.id), type: r.type === "income" ? "income" : "expense", amount: Number(r.amount || 0),
+  date: r.date || todayStr(), category: r.category || "รายการทั่วไป", note: r.note || "",
+  slipDataUrl: safeImg(r.slip_data_url)
+});
+const toRow = (e, r) => ({
+  id: e.id, room_code: r, type: e.type, amount: Number(e.amount || 0), date: e.date,
+  category: e.category, note: e.note || "", slip_data_url: e.slipDataUrl || ""
+});
+const cloudList = async (r) =>
+  (await sb(`ledger_entries?room_code=eq.${encodeURIComponent(r)}&order=created_at.desc.nullslast,id.desc`)).map(toEntry);
+const cloudUpsert = (e, r) =>
+  sb("ledger_entries?on_conflict=id", { method: "POST", prefer: "resolution=merge-duplicates,return=minimal", body: [toRow(e, r)] });
+const cloudDelete = (id, r) =>
+  sb(`ledger_entries?id=eq.${encodeURIComponent(id)}&room_code=eq.${encodeURIComponent(r)}`, { method: "DELETE" });
+
+async function sync(showMsg = false, background = false) {
+  if (!background) {
+    room = (roomInput.value || DEFAULT_ROOM).trim();
+    roomInput.value = room;
+    entries = loadLocal(room);
+    render();
+  }
+  const r = room;
+  try {
+    const cloud = await cloudList(r);
+    if (r !== room || busyWrites > 0) return;
+    const ids = new Set(cloud.map((e) => e.id));
+    const stillPending = [];
+    for (const p of entries.filter((e) => e.pending && !ids.has(e.id))) {
+      try { await cloudUpsert(p, r); cloud.unshift({ ...p, pending: false }); }
+      catch { stillPending.push(p); }
     }
+    entries = [...stillPending, ...cloud];
+    saveLocal();
+    render();
+    if (showMsg) say(`ซิงก์ห้อง "${r}" แล้ว (${entries.length} รายการ)`);
+  } catch (err) {
+    console.error(err);
+    if (showMsg) say(`เชื่อม Supabase ไม่สำเร็จ (${err.message}) — แสดงข้อมูลในเครื่องแทน`);
+  }
+}
 
-    function mapRowToEntry(row) {
-      return {
-        id: String(row.id),
-        type: row.type === "income" ? "income" : "expense",
-        amount: Number(row.amount || 0),
-        date: row.date || new Date().toISOString().slice(0, 10),
-        category: row.category || "รายการทั่วไป",
-        note: row.note || "",
-        slipDataUrl: row.slip_data_url || ""
-      };
+async function addEntry(entry) {
+  entries.unshift(entry);
+  saveLocal(); render();
+  busyWrites++;
+  try { await cloudUpsert(entry, room); }
+  catch (err) {
+    console.error(err);
+    entry.pending = true; saveLocal();
+    say(`บันทึกลงเครื่องแล้ว จะลองซิงก์ใหม่ให้อัตโนมัติ (${err.message})`);
+  } finally { busyWrites--; }
+}
+
+// ---------- render ----------
+function render() {
+  let inc = 0, exp = 0;
+  for (const e of entries) e.type === "income" ? (inc += e.amount) : (exp += e.amount);
+  $("totalIncome").textContent = fmt(inc);
+  $("totalExpense").textContent = fmt(exp);
+  $("netBalance").textContent = fmt(inc - exp);
+
+  const f = filterEl.value;
+  const list = f === "all" ? entries : entries.filter((e) => e.type === f);
+  body.innerHTML = list.length
+    ? list.map((e) => `
+      <tr>
+        <td>${esc(e.date)}</td>
+        <td><div class="entry-title">${esc(e.category)}</div>${e.note ? `<div class="entry-note">${esc(e.note)}</div>` : ""}</td>
+        <td><span class="badge ${e.type}">${e.type === "income" ? "รายรับ" : "รายจ่าย"}</span></td>
+        <td>${e.slipDataUrl ? `<button type="button" class="slip-thumb-btn" data-id="${esc(e.id)}"><img src="${esc(safeImg(e.slipDataUrl))}" alt="สลิป" loading="lazy"></button>` : `<span class="muted">-</span>`}</td>
+        <td class="num ${e.type}">${e.type === "income" ? "+" : "-"}${fmt(e.amount)}</td>
+        <td><button type="button" class="btn-delete" data-del="${esc(e.id)}">ลบ</button></td>
+      </tr>`).join("")
+    : `<tr><td colspan="6" class="empty-row">ยังไม่มีรายการสลิปในห้อง "${esc(room)}" แนบรูปสลิปเพื่อเริ่มได้เลย</td></tr>`;
+}
+
+// ---------- image / OCR / QR ----------
+const loadImg = (src) => new Promise((ok, no) => {
+  const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("โหลดรูปภาพไม่สำเร็จ")); i.src = src;
+});
+const loadScript = (src) => new Promise((ok, no) => {
+  const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error("โหลดสคริปต์ไม่สำเร็จ"));
+  document.head.appendChild(s);
+});
+
+async function compress(file, maxW = 960, q = 0.78) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await loadImg(url);
+    const k = Math.min(1, maxW / img.width);
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.width * k));
+    c.height = Math.max(1, Math.round(img.height * k));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", q);
+  } finally { URL.revokeObjectURL(url); }
+}
+
+// ตัดแนวตั้ง (topRatio..topRatio+hRatio) แล้วขยาย + ปรับคอนทราสต์เพื่อ OCR
+function cropForOcr(img, topRatio, hRatio, scale, filter) {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const sy = Math.floor(h * topRatio), sh = Math.max(1, Math.floor(h * hRatio));
+  const c = document.createElement("canvas");
+  c.width = Math.round(w * scale); c.height = Math.round(sh * scale);
+  const ctx = c.getContext("2d");
+  ctx.filter = filter;
+  ctx.drawImage(img, 0, sy, w, sh, 0, 0, c.width, c.height);
+  return c;
+}
+
+async function getWorker() {
+  if (!ocrWorker) {
+    ocrWorker = (async () => {
+      if (!window.Tesseract) await loadScript(TESS_SRC);
+      const w = await Tesseract.createWorker("tha+eng");
+      await w.setParameters({ preserve_interword_spaces: "1" });
+      return w;
+    })().catch((e) => { ocrWorker = null; throw e; });
+  }
+  return ocrWorker;
+}
+async function ocr(canvas, psm) {
+  const w = await getWorker();
+  await w.setParameters({ tessedit_pageseg_mode: psm });
+  return (await w.recognize(canvas)).data?.text || "";
+}
+
+const BANKS = { "002": "ธ.กรุงเทพ", "004": "ธ.กสิกรไทย", "006": "ธ.กรุงไทย", "011": "ธ.ทหารไทยธนชาต", "014": "ธ.ไทยพาณิชย์",
+  "022": "ธ.ซีไอเอ็มบี ไทย", "024": "ธ.ยูโอบี", "025": "ธ.กรุงศรีอยุธยา", "030": "ธ.ออมสิน", "034": "ธ.ก.ส." };
+
+function tlv(str) {
+  const map = {}; let i = 0; const s = String(str || "");
+  while (i + 4 <= s.length) {
+    const len = parseInt(s.slice(i + 2, i + 4), 10);
+    if (Number.isNaN(len) || i + 4 + len > s.length) break;
+    map[s.slice(i, i + 2)] = s.slice(i + 4, i + 4 + len);
+    i += 4 + len;
+  }
+  return map;
+}
+function parseQr(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return null;
+  const root = tlv(clean);
+  const a = parseFloat(root["54"]);
+  const amount = a > 0 ? a : null;
+  if (!root["00"]) return amount ? { amount, noteText: `QR: ${clean.slice(0, 40)}` } : null;
+  const sub = tlv(root["00"]);
+  const bank = (sub["01"] || "").trim(), ref = (sub["02"] || "").trim();
+  const d = sub["04"];
+  const date = d && /^\d{8}$/.test(d) ? `${d.slice(4, 8)}-${d.slice(2, 4)}-${d.slice(0, 2)}` : null;
+  const parts = [];
+  if (bank) parts.push(BANKS[bank] || `รหัสธนาคาร ${bank}`);
+  if (ref) parts.push(`Ref: ${ref}`);
+  return { amount, transRef: ref, date, noteText: parts.length ? parts.join(" • ") : `QR: ${clean.slice(0, 40)}` };
+}
+function scanQr(img) {
+  if (!window.jsQR) return null;
+  const w = img.naturalWidth, h = img.naturalHeight;
+  const regions = [[w * 0.4, h * 0.4, w * 0.6, h * 0.6], [0, 0, w, h]];
+  for (const [sx, sy, sw, sh] of regions) {
+    const c = document.createElement("canvas");
+    c.width = Math.ceil(sw); c.height = Math.ceil(sh);
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    const d = ctx.getImageData(0, 0, c.width, c.height);
+    const code = jsQR(d.data, d.width, d.height, { inversionAttempts: "attemptBoth" });
+    const parsed = code && parseQr(code.data);
+    if (parsed) return parsed;
+  }
+  return null;
+}
+
+const MONTHS_S = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+const MONTHS_L = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+const THAI_DATE_RE = new RegExp(
+  `\\b(0?[1-9]|[12]\\d|3[01])\\s+(${[...MONTHS_L, ...MONTHS_S].map((s) => s.replace(/\./g, "\\.")).join("|")})\\s+(25\\d{2}|20\\d{2})\\b`);
+const iso = (y, m, d) => `${y >= 2500 ? y - 543 : y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+function parseSlipDate(text) {
+  const s = String(text || ""); let m;
+  if ((m = s.match(/\b(20\d{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])\b/))) return iso(+m[1], m[2], m[3]);
+  if ((m = s.match(/\b(0?[1-9]|[12]\d|3[01])[/-](0?[1-9]|1[0-2])[/-](25\d{2}|20\d{2})\b/))) return iso(+m[3], m[2], m[1]);
+  if ((m = s.match(THAI_DATE_RE))) {
+    const i = MONTHS_S.indexOf(m[2]) >= 0 ? MONTHS_S.indexOf(m[2]) : MONTHS_L.indexOf(m[2]);
+    if (i >= 0) return iso(+m[3], i + 1, m[1]);
+  }
+  return null;
+}
+
+function extractAmount(text) {
+  const raw = String(text || ""), cands = [];
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const noise = /(คงเหลือ|balance|ref|เลขที่|อ้างอิง|fee|ค่าธรรมเนียม|cqr|เวลา|time|\bน\.|\b[ap]m\b)/i.test(line);
+    const kw = /(ยอดโอน|จำนวนเงิน|บาท|thb|amount|total|transfer)/i.test(line);
+    const ms = line.match(/(?:THB|฿)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+\.[0-9]{2})/gi);
+    if (!ms) continue;
+    for (const m of ms) {
+      const val = parseFloat(m.replace(/[^0-9.]/g, ""));
+      if (!(val > 0) || val >= 1e8) continue;
+      const dec = /\.[0-9]{2}$/.test(m.trim());
+      if (!kw && !dec && ((val >= 2500 && val <= 2600) || (val >= 2020 && val <= 2035))) continue;
+      cands.push({ val, score: (dec ? 4 : 0) + (/(THB|฿|บาท)/i.test(m) ? 4 : 0) + (kw ? 6 : 0) - (noise ? 8 : 0) });
     }
+  }
+  if (cands.length) {
+    cands.sort((a, b) => b.score - a.score || b.val - a.val);
+    if (cands[0].score >= 0) return cands[0].val;
+  }
+  for (const n of raw.match(/\b([0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{2}|[0-9]+\.[0-9]{2})\b/g) || []) {
+    const v = parseFloat(n.replace(/,/g, ""));
+    if (v > 0 && v < 1e7) return v;
+  }
+  return null;
+}
 
-    function mapEntryToRow(entry, room) {
-      return {
-        id: entry.id,
-        room_code: room,
-        type: entry.type,
-        amount: Number(entry.amount || 0),
-        date: entry.date,
-        category: entry.category,
-        note: entry.note || "",
-        slip_data_url: entry.slipDataUrl || ""
-      };
+// ---------- slip pipeline ----------
+const isDuplicateRef = (ref) => !!ref && entries.some((e) => String(e.note || "").includes(ref));
+
+async function processSlip(file, i, n) {
+  const tag = n > 1 ? `[${i + 1}/${n}] ` : "";
+  currentSlip = await compress(file);
+  previewImg.src = currentSlip; previewBox.hidden = false;
+
+  const img = await loadImg(currentSlip);
+  const qr = scanQr(img);
+  if (qr && isDuplicateRef(qr.transRef)) {
+    say(`${tag}พบเลขอ้างอิงซ้ำ (${qr.transRef}) ในห้อง "${room}" แล้ว`);
+    return false;
+  }
+  if (qr && qr.noteText && !noteEl.value.trim()) noteEl.value = qr.noteText;
+
+  let amount = qr?.amount || null, date = qr?.date || null;
+  if (!(amount && date)) {
+    say(qr ? `${tag}พบ QR (${qr.noteText}) กำลังอ่านยอดเงินและวันที่...` : `${tag}กำลังสแกนยอดเงินและวันที่จากสลิป...`);
+    try {
+      if (!amount) amount = extractAmount(await ocr(cropForOcr(img, 0.2, 0.42, 2.5, "grayscale(1) contrast(1.8) brightness(1.08)"), "6"));
+      if (!amount || !date) {
+        const text = await ocr(cropForOcr(img, 0.05, 0.95, 2, "grayscale(1) contrast(1.55) brightness(1.06)"), "3");
+        amount = amount || extractAmount(text);
+        date = date || parseSlipDate(text);
+      }
+    } catch (err) { console.error("OCR:", err); }
+  }
+
+  if (date) dateEl.value = date;
+  if (!amount) {
+    say(`${tag}${qr ? `อ่าน QR ได้ (${qr.noteText}) แต่` : ""}สแกนไม่พบยอดเงินชัดเจน กรุณากรอกยอดเงินแล้วกดบันทึกลงบัญชี`);
+    return false;
+  }
+  amountEl.value = amount.toFixed(2);
+  catEl.value = catEl.value.trim() || "สลิปโอนเงิน";
+  if (!autoAdd.checked) { say(`${tag}อ่านยอดได้ ${fmt(amount)} — ตรวจสอบแล้วกด "บันทึกลงบัญชี"`); return true; }
+
+  const finalDate = dateEl.value || todayStr();
+  await addEntry({
+    id: newId(), type: typeEl.value, amount, date: finalDate, category: catEl.value.trim(),
+    note: noteEl.value.trim() || qr?.noteText || "เพิ่มอัตโนมัติจากรูปสลิป", slipDataUrl: currentSlip
+  });
+  say(`${tag}เพิ่มยอด ${fmt(amount)} (วันที่ ${finalDate}) เข้าห้อง "${room}" แล้ว`);
+  resetForm();
+  return true;
+}
+
+async function processFiles(list) {
+  const files = Array.from(list || []).filter((f) => f.type?.startsWith("image/"));
+  if (!files.length || scanning) return;
+  scanning = true; submitBtn.disabled = true;
+  try {
+    let added = 0;
+    for (let i = 0; i < files.length; i++) {
+      try { if ((await processSlip(files[i], i, files.length)) && autoAdd.checked) added++; }
+      catch (err) { console.error(err); say(`สแกนสลิปรูปที่ ${i + 1} ไม่สำเร็จ`); }
     }
-
-    function loadLocalRoomEntries(room) {
-      try {
-        const raw = localStorage.getItem(storageKeyForRoom(room));
-        const parsed = JSON.parse(raw || "[]");
-        return Array.isArray(parsed) ? parsed : [];
-      } catch (err) {
-        console.error("Load error:", err);
-        return [];
-      }
-    }
-
-    function persistLocalRoomEntries(room, list) {
-      try {
-        localStorage.setItem(storageKeyForRoom(room), JSON.stringify(list));
-        return true;
-      } catch (err) {
-        console.error("Storage error:", err);
-        const stripped = list.map((item, idx) =>
-          idx === 0 ? item : { ...item, slipDataUrl: "" }
-        );
-        try {
-          localStorage.setItem(storageKeyForRoom(room), JSON.stringify(stripped));
-          entries = stripped;
-          ocrStatusEl.textContent = "พื้นที่ในเครื่องเต็ม จึงตัดรูปสลิปเก่าออกเพื่อบันทึกสำรอง";
-          return true;
-        } catch (err2) {
-          return false;
-        }
-      }
-    }
-
-    async function fetchCloudEntries(room) {
-      if (!HAS_CLOUD_SYNC) return null;
-      const url = `${SUPABASE_URL}/rest/v1/ledger_entries?room_code=eq.${encodeURIComponent(room)}&order=created_at.desc.nullslast,id.desc`;
-      const res = await fetch(url, {
-        method: "GET",
-        headers: supabaseHeaders()
-      });
-      if (!res.ok) {
-        const detail = await res.text().catch(() => "");
-        throw new Error(`Supabase GET ${res.status}: ${detail}`);
-      }
-      const data = await res.json();
-      return Array.isArray(data) ? data.map(mapRowToEntry) : [];
-    }
-
-    async function upsertCloudEntry(entry, room) {
-      if (!HAS_CLOUD_SYNC) return false;
-      const url = `${SUPABASE_URL}/rest/v1/ledger_entries?on_conflict=id`;
-      const res = await fetch(url, {
-        method: "POST",
-        headers: supabaseHeaders("resolution=merge-duplicates,return=representation"),
-        body: JSON.stringify([mapEntryToRow(entry, room)])
-      });
-      if (!res.ok) {
-        const detail = await res.text().catch(() => "");
-        throw new Error(`Supabase UPSERT ${res.status}: ${detail}`);
-      }
-      return true;
-    }
-
-    async function deleteCloudEntry(id) {
-      if (!HAS_CLOUD_SYNC) return false;
-      const url = `${SUPABASE_URL}/rest/v1/ledger_entries?id=eq.${encodeURIComponent(id)}`;
-      const res = await fetch(url, {
-        method: "DELETE",
-        headers: supabaseHeaders("return=minimal")
-      });
-      if (!res.ok) {
-        const detail = await res.text().catch(() => "");
-        throw new Error(`Supabase DELETE ${res.status}: ${detail}`);
-      }
-      return true;
-    }
-
-    async function syncCurrentRoom(showMessage = false) {
-      currentRoom = (roomCodeInput.value || "sarup-thuean-01").trim();
-      roomCodeInput.value = currentRoom;
-      entries = loadLocalRoomEntries(currentRoom);
-      renderSummary();
-      renderTable();
-
-      if (!HAS_CLOUD_SYNC) return;
-
-      try {
-        const cloudList = await fetchCloudEntries(currentRoom);
-        entries = cloudList;
-        persistLocalRoomEntries(currentRoom, entries);
-        renderSummary();
-        renderTable();
-        if (showMessage) {
-          ocrStatusEl.textContent = `ซิงก์ห้อง "${currentRoom}" จาก Supabase แล้ว (${entries.length} รายการ)`;
-        }
-      } catch (err) {
-        console.error("ดึงข้อมูลจากคลาวด์ไม่สำเร็จ:", err);
-        if (showMessage) {
-          ocrStatusEl.textContent = `เชื่อม Supabase ไม่สำเร็จ (${err.message}) — แสดงข้อมูลสำรองในเครื่องแทน`;
-        }
-      }
-    }
-
-    function loadImageElement(src) {
-      return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error("โหลดรูปภาพไม่สำเร็จ"));
-        img.src = src;
-      });
-    }
-
-    function compressImageToDataUrl(file, maxWidth = 960, quality = 0.78) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error("อ่านไฟล์ไม่สำเร็จ"));
-        reader.onload = () => {
-          const img = new Image();
-          img.onerror = () => resolve(String(reader.result || ""));
-          img.onload = () => {
-            const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-            const canvas = document.createElement("canvas");
-            canvas.width = Math.max(1, Math.round(img.width * scale));
-            canvas.height = Math.max(1, Math.round(img.height * scale));
-            const ctx = canvas.getContext("2d");
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            resolve(canvas.toDataURL("image/jpeg", quality));
-          };
-          img.src = String(reader.result || "");
-        };
-        reader.readAsDataURL(file);
-      });
-    }
-
-    function prepareImageForOcr(imgEl, scaleFactor = 2.0, maxSide = 2000, topSkipRatio = 0.05) {
-      const w = imgEl.naturalWidth || imgEl.width;
-      const h = imgEl.naturalHeight || imgEl.height;
-      if (!w || !h) return imgEl;
-
-      const sy = Math.floor(h * topSkipRatio);
-      const sh = Math.max(1, h - sy);
-      const rawScale = Math.min(scaleFactor, maxSide / Math.max(w, sh));
-      const scale = Math.max(1.2, rawScale);
-
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(w * scale));
-      canvas.height = Math.max(1, Math.round(sh * scale));
-      const ctx = canvas.getContext("2d");
-      ctx.filter = "grayscale(1) contrast(1.55) brightness(1.06)";
-      ctx.drawImage(imgEl, 0, sy, w, sh, 0, 0, canvas.width, canvas.height);
-      return canvas;
-    }
-
-    function cropSlipAmountRegion(imgEl, scaleFactor = 2.5) {
-      const w = imgEl.naturalWidth || imgEl.width;
-      const h = imgEl.naturalHeight || imgEl.height;
-      if (!w || !h) return imgEl;
-
-      const sy = Math.floor(h * 0.2);
-      const sh = Math.max(1, Math.floor(h * 0.42));
-
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(w * scaleFactor));
-      canvas.height = Math.max(1, Math.round(sh * scaleFactor));
-      const ctx = canvas.getContext("2d");
-      ctx.filter = "grayscale(1) contrast(1.8) brightness(1.08)";
-      ctx.drawImage(imgEl, 0, sy, w, sh, 0, 0, canvas.width, canvas.height);
-      return canvas;
-    }
-
-    async function getOcrWorker() {
-      if (!window.Tesseract) return null;
-      if (!ocrWorkerPromise) {
-        ocrWorkerPromise = (async () => {
-          const worker = await Tesseract.createWorker("tha+eng");
-          await worker.setParameters({
-            preserve_interword_spaces: "1"
-          });
-          return worker;
-        })().catch((err) => {
-          ocrWorkerPromise = null;
-          throw err;
-        });
-      }
-      return ocrWorkerPromise;
-    }
-
-    const SLIP_BANK_NAMES = {
-      "002": "ธ.กรุงเทพ",
-      "004": "ธ.กสิกรไทย",
-      "006": "ธ.กรุงไทย",
-      "011": "ธ.ทหารไทยธนชาต",
-      "014": "ธ.ไทยพาณิชย์",
-      "022": "ธ.ซีไอเอ็มบี ไทย",
-      "024": "ธ.ยูโอบี",
-      "025": "ธ.กรุงศรีอยุธยา",
-      "030": "ธ.ออมสิน",
-      "034": "ธ.ก.ส."
-    };
-
-    function readTlvMap(str) {
-      const map = {};
-      let idx = 0;
-      const raw = String(str || "");
-      while (idx + 4 <= raw.length) {
-        const tag = raw.slice(idx, idx + 2);
-        const len = parseInt(raw.slice(idx + 2, idx + 4), 10);
-        if (Number.isNaN(len) || len < 0 || idx + 4 + len > raw.length) break;
-        map[tag] = raw.slice(idx + 4, idx + 4 + len);
-        idx += 4 + len;
-      }
-      return map;
-    }
-
-    function parseThaiBankSlipQr(qrText) {
-      const clean = String(qrText || "").trim();
-      if (!clean) return null;
-
-      const root = readTlvMap(clean);
-      let amount = null;
-      if (root["54"]) {
-        const parsedAmt = parseFloat(root["54"]);
-        if (!Number.isNaN(parsedAmt) && parsedAmt > 0) {
-          amount = parsedAmt;
-        }
-      }
-
-      if (!root["00"]) {
-        return amount ? { amount, noteText: `QR: ${clean.slice(0, 40)}` } : null;
-      }
-
-      const sub00 = readTlvMap(root["00"]);
-      const sendingBank = (sub00["01"] || "").trim();
-      const transRef = (sub00["02"] || "").trim();
-
-      let parsedDate = null;
-      if (sub00["04"] && /^\d{8}$/.test(sub00["04"])) {
-        const dd = sub00["04"].slice(0, 2);
-        const mm = sub00["04"].slice(2, 4);
-        const yyyy = sub00["04"].slice(4, 8);
-        parsedDate = `${yyyy}-${mm}-${dd}`;
-      }
-
-      const bankLabel = sendingBank
-        ? (SLIP_BANK_NAMES[sendingBank] || `รหัสธนาคาร ${sendingBank}`)
-        : "";
-
-      const parts = [];
-      if (bankLabel) parts.push(bankLabel);
-      if (transRef) parts.push(`Ref: ${transRef}`);
-      if (!parts.length) parts.push(`QR: ${clean.slice(0, 40)}`);
-
-      return {
-        amount,
-        sendingBank,
-        transRef,
-        date: parsedDate,
-        noteText: parts.join(" • ")
-      };
-    }
-
-    function scanQrFromImageElement(imgEl) {
-      if (!window.jsQR || !imgEl) return null;
-      const w = imgEl.naturalWidth || imgEl.width;
-      const h = imgEl.naturalHeight || imgEl.height;
-      if (!w || !h) return null;
-
-      const regions = [
-        { sx: Math.floor(w * 0.4), sy: Math.floor(h * 0.4), sw: Math.ceil(w * 0.6), sh: Math.ceil(h * 0.6) },
-        { sx: 0, sy: 0, sw: w, sh: h }
-      ];
-
-      for (const r of regions) {
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, r.sw);
-        canvas.height = Math.max(1, r.sh);
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(imgEl, r.sx, r.sy, r.sw, r.sh, 0, 0, canvas.width, canvas.height);
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const code = jsQR(imageData.data, imageData.width, imageData.height, {
-          inversionAttempts: "attemptBoth"
-        });
-        if (code && code.data) {
-          const parsed = parseThaiBankSlipQr(code.data);
-          if (parsed) return parsed;
-        }
-      }
-      return null;
-    }
-
-    function hasDuplicateSlipRef(transRef) {
-      const cleanRef = String(transRef || "").trim();
-      if (!cleanRef) return false;
-      return entries.some((item) => String(item.note || "").includes(cleanRef));
-    }
-
-    const THAI_MONTHS = {
-      "ม.ค.": "01", "มกราคม": "01",
-      "ก.พ.": "02", "กุมภาพันธ์": "02",
-      "มี.ค.": "03", "มีนาคม": "03",
-      "เม.ย.": "04", "เมษายน": "04",
-      "พ.ค.": "05", "พฤษภาคม": "05",
-      "มิ.ย.": "06", "มิถุนายน": "06",
-      "ก.ค.": "07", "กรกฎาคม": "07",
-      "ส.ค.": "08", "สิงหาคม": "08",
-      "ก.ย.": "09", "กันยายน": "09",
-      "ต.ค.": "10", "ตุลาคม": "10",
-      "พ.ย.": "11", "พฤศจิกายน": "11",
-      "ธ.ค.": "12", "ธันวาคม": "12"
-    };
-
-    function parseSlipDate(text) {
-      const clean = String(text || "");
-      const isoMatch = clean.match(/\b(20\d{2})[-/](0?[1-9]|1[0-2])[-/](0?[1-9]|[12]\d|3[01])\b/);
-      if (isoMatch) {
-        return `${isoMatch[1]}-${isoMatch[2].padStart(2, "0")}-${isoMatch[3].padStart(2, "0")}`;
-      }
-      const dmyMatch = clean.match(/\b(0?[1-9]|[12]\d|3[01])[/-](0?[1-9]|1[0-2])[/-](25\d{2}|20\d{2})\b/);
-      if (dmyMatch) {
-        let year = parseInt(dmyMatch[3], 10);
-        if (year >= 2500) year -= 543;
-        return `${year}-${dmyMatch[2].padStart(2, "0")}-${dmyMatch[1].padStart(2, "0")}`;
-      }
-      const thaiMatch = clean.match(
-        /\b(0?[1-9]|[12]\d|3[01])\s+(ม\.ค\.|ก\.พ\.|มี\.ค\.|เม\.ย\.|พ\.ค\.|มิ\.ย\.|ก\.ค\.|ส\.ค\.|ก\.ย\.|ต\.ค\.|พ\.ย\.|ธ\.ค\.|มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม)\s+(25\d{2}|20\d{2})\b/
-      );
-      if (thaiMatch) {
-        let year = parseInt(thaiMatch[3], 10);
-        if (year >= 2500) year -= 543;
-        const month = THAI_MONTHS[thaiMatch[2]];
-        if (month) return `${year}-${month}-${thaiMatch[1].padStart(2, "0")}`;
-      }
-      return null;
-    }
-
-    function extractAmountFromText(text) {
-      const rawStr = String(text || "");
-      const lines = rawStr.split(/\r?\n/);
-      const candidates = [];
-
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line) continue;
-
-        const isNoiseLine = /(คงเหลือ|balance|ref|เลขที่|อ้างอิง|fee|ค่าธรรมเนียม|cqr|เวลา|time|\bน\.|\b[ap]m\b)/i.test(line);
-        const hasMoneyKeyword = /(ยอดโอน|จำนวนเงิน|บาท|thb|amount|total|transfer)/i.test(line);
-        const matches = line.match(/(?:THB|฿)?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+\.[0-9]{2})/gi);
-        if (!matches) continue;
-
-        for (const m of matches) {
-          const cleanedNum = m.replace(/[^0-9.]/g, "");
-          const val = parseFloat(cleanedNum);
-          if (Number.isNaN(val) || val <= 0 || val >= 100000000) continue;
-
-          if (!hasMoneyKeyword && !/\.[0-9]{2}$/.test(m.trim()) && ((val >= 2500 && val <= 2600) || (val >= 2020 && val <= 2035))) {
-            continue;
-          }
-
-          let score = 0;
-          if (/\.[0-9]{2}$/.test(m.trim())) score += 4;
-          if (/(?:THB|฿|บาท)/i.test(m)) score += 4;
-          if (hasMoneyKeyword) score += 6;
-          if (isNoiseLine) score -= 8;
-
-          candidates.push({ val, score });
-        }
-      }
-
-      if (candidates.length) {
-        candidates.sort((a, b) => (b.score - a.score) || (b.val - a.val));
-        if (candidates[0].score >= 0) return candidates[0].val;
-      }
-
-      const decimalMatches = rawStr.match(/\b([0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{2}|[0-9]+\.[0-9]{2})\b/g) || [];
-      for (const rawNum of decimalMatches) {
-        const val = parseFloat(rawNum.replace(/,/g, ""));
-        if (!Number.isNaN(val) && val > 0 && val < 10000000) {
-          return val;
-        }
-      }
-
-      return null;
-    }
-
-    function renderSummary() {
-      const income = entries
-        .filter((e) => e.type === "income")
-        .reduce((sum, e) => sum + Number(e.amount || 0), 0);
-      const expense = entries
-        .filter((e) => e.type === "expense")
-        .reduce((sum, e) => sum + Number(e.amount || 0), 0);
-      document.getElementById("totalIncome").textContent = formatMoney(income);
-      document.getElementById("totalExpense").textContent = formatMoney(expense);
-      document.getElementById("netBalance").textContent = formatMoney(income - expense);
-    }
-
-    function escapeHtml(str) {
-      return String(str || "").replace(/[&<>"']/g, (m) => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;"
-      }[m]));
-    }
-
-    function renderTable() {
-      const filter = filterTypeEl.value;
-      const filtered = entries.filter((e) => (filter === "all" ? true : e.type === filter));
-      if (!filtered.length) {
-        ledgerBody.innerHTML = `
-          <tr>
-            <td colspan="6" class="empty-row">ยังไม่มีรายการสลิปในห้อง "${escapeHtml(currentRoom)}" แนบรูปสลิปเพื่อเริ่มได้เลย</td>
-          </tr>`;
-        return;
-      }
-      ledgerBody.innerHTML = filtered
-        .map(
-          (item) => `
-          <tr>
-            <td>${escapeHtml(item.date)}</td>
-            <td>
-              <div class="entry-title">${escapeHtml(item.category)}</div>
-              ${item.note ? `<div class="entry-note">${escapeHtml(item.note)}</div>` : ""}
-            </td>
-            <td>
-              <span class="badge ${item.type}">${item.type === "income" ? "รายรับ" : "รายจ่าย"}</span>
-            </td>
-            <td>
-              ${
-                item.slipDataUrl
-                  ? `<button type="button" class="slip-thumb-btn" data-id="${escapeHtml(item.id)}">
-                       <img src="${item.slipDataUrl}" alt="สลิป">
-                     </button>`
-                  : `<span class="muted">-</span>`
-              }
-            </td>
-            <td class="num ${item.type}">
-              ${item.type === "income" ? "+" : "-"}${formatMoney(item.amount)}
-            </td>
-            <td>
-              <button type="button" class="btn-delete" data-del="${escapeHtml(item.id)}">ลบ</button>
-            </td>
-          </tr>`
-        )
-        .join("");
-    }
-
-    async function addEntryToRoom(newEntry) {
-      entries.unshift(newEntry);
-      persistLocalRoomEntries(currentRoom, entries);
-      renderSummary();
-      renderTable();
-
-      if (!HAS_CLOUD_SYNC) return true;
-
-      try {
-        await upsertCloudEntry(newEntry, currentRoom);
-        return true;
-      } catch (err) {
-        console.error("บันทึกลงคลาวด์ไม่สำเร็จ:", err);
-        ocrStatusEl.textContent = `บันทึกลงเครื่องแล้ว แต่ซิงก์ขึ้น Supabase ไม่สำเร็จ (${err.message})`;
-        return true;
-      }
-    }
-
-    async function processSingleSlipFile(file, index = 0, total = 1) {
-      const prefix = total > 1 ? `[${index + 1}/${total}] ` : "";
-      const compressedDataUrl = await compressImageToDataUrl(file);
-      currentSlipDataUrl = compressedDataUrl;
-      slipPreviewImg.src = compressedDataUrl;
-      slipPreviewBox.hidden = false;
-
-      const imgEl = await loadImageElement(compressedDataUrl);
-      const qrInfo = scanQrFromImageElement(imgEl);
-
-      if (qrInfo && hasDuplicateSlipRef(qrInfo.transRef)) {
-        ocrStatusEl.textContent = `${prefix}พบเลขอ้างอิงซ้ำ (${qrInfo.transRef}) ในห้อง "${currentRoom}" แล้ว`;
-        return { ok: false, amount: null };
-      }
-
-      if (qrInfo) {
-        if (qrInfo.noteText && !slipNoteEl.value.trim()) {
-          slipNoteEl.value = qrInfo.noteText;
-        }
-        if (qrInfo.date && !slipDateEl.value) {
-          slipDateEl.value = qrInfo.date;
-        }
-        if (qrInfo.amount && !slipAmountEl.value) {
-          slipAmountEl.value = qrInfo.amount.toFixed(2);
-        }
-      }
-
-      let detectedAmount = (qrInfo && qrInfo.amount) || null;
-      let detectedDate = (qrInfo && qrInfo.date) || null;
-
-      if (window.Tesseract && !(detectedAmount && detectedDate)) {
-        ocrStatusEl.textContent = qrInfo
-          ? `${prefix}พบ QR (${qrInfo.noteText}) กำลังอ่านยอดเงินและวันที่...`
-          : `${prefix}กำลังสแกนยอดเงินและวันที่จากสลิป...`;
-
-        const worker = await getOcrWorker();
-
-        if (!detectedAmount) {
-          await worker.setParameters({ tessedit_pageseg_mode: "6" });
-          const amountCanvas = cropSlipAmountRegion(imgEl, 2.5);
-          const amountRes = await worker.recognize(amountCanvas);
-          const amountText = (amountRes && amountRes.data && amountRes.data.text) || "";
-          detectedAmount = extractAmountFromText(amountText);
-        }
-
-        if (!detectedAmount || !detectedDate) {
-          await worker.setParameters({ tessedit_pageseg_mode: "3" });
-          const fullCanvas = prepareImageForOcr(imgEl, 2.0, 2000, 0.05);
-          const fullRes = await worker.recognize(fullCanvas);
-          const fullText = (fullRes && fullRes.data && fullRes.data.text) || "";
-          detectedAmount = detectedAmount || extractAmountFromText(fullText);
-          detectedDate = detectedDate || parseSlipDate(fullText);
-        }
-      }
-
-      if (detectedDate) slipDateEl.value = detectedDate;
-
-      if (detectedAmount) {
-        slipAmountEl.value = detectedAmount.toFixed(2);
-        const categoryText = slipCategoryEl.value.trim() || "สลิปโอนเงิน";
-        slipCategoryEl.value = categoryText;
-        const finalDate = detectedDate || slipDateEl.value || new Date().toISOString().slice(0, 10);
-        const finalNote = slipNoteEl.value.trim() || (qrInfo && qrInfo.noteText) || "เพิ่มอัตโนมัติจากรูปสลิป";
-
-        if (autoAddOnSlipEl.checked) {
-          const entry = {
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            type: slipTypeEl.value,
-            amount: detectedAmount,
-            date: finalDate,
-            category: categoryText,
-            note: finalNote,
-            slipDataUrl: compressedDataUrl
-          };
-          await addEntryToRoom(entry);
-          ocrStatusEl.textContent = `${prefix}เพิ่มยอด ${formatMoney(detectedAmount)} (วันที่ ${finalDate}) เข้าห้อง "${currentRoom}" แล้ว`;
-          slipForm.reset();
-          slipDateEl.valueAsDate = new Date();
-          currentSlipDataUrl = "";
-          slipPreviewBox.hidden = true;
-          return { ok: true, amount: detectedAmount };
-        } else {
-          ocrStatusEl.textContent = `${prefix}อ่านยอดได้ ${formatMoney(detectedAmount)} — ตรวจสอบแล้วกด "บันทึกลงบัญชี"`;
-          return { ok: true, amount: detectedAmount };
-        }
-      }
-
-      ocrStatusEl.textContent = qrInfo
-        ? `${prefix}อ่าน QR ได้ (${qrInfo.noteText}) แต่ไม่พบยอดเงินชัดเจน กรุณากรอกยอดเงินแล้วกดบันทึกลงบัญชี`
-        : `${prefix}สแกนไม่พบยอดเงินชัดเจน กรุณากรอกยอดเงินแล้วกดบันทึกลงบัญชี`;
-      return { ok: false, amount: null };
-    }
-
-    async function processSlipFiles(fileList) {
-      const files = Array.from(fileList || []).filter((f) => f && f.type && f.type.startsWith("image/"));
-      if (!files.length || isScanningSlip) return;
-
-      isScanningSlip = true;
-      submitSlipBtn.disabled = true;
-
-      try {
-        let addedCount = 0;
-        for (let i = 0; i < files.length; i++) {
-          const res = await processSingleSlipFile(files[i], i, files.length);
-          if (res && res.ok && autoAddOnSlipEl.checked) {
-            addedCount += 1;
-          }
-        }
-        if (files.length > 1) {
-          ocrStatusEl.textContent = `ประมวลผลเสร็จ ${files.length} รูป (เพิ่มเข้าระบบอัตโนมัติ ${addedCount} รายการ)`;
-        }
-      } catch (err) {
-        console.error("Slip batch error:", err);
-        ocrStatusEl.textContent = "สแกนสลิปไม่สำเร็จ กรุณากรอกยอดเงินและกดบันทึกลงบัญชี";
-      } finally {
-        isScanningSlip = false;
-        submitSlipBtn.disabled = false;
-        slipImageEl.value = "";
-      }
-    }
-
-    slipImageEl.addEventListener("change", (e) => {
-      if (e.target.files && e.target.files.length) {
-        processSlipFiles(e.target.files);
-      }
+    if (files.length > 1) say(`ประมวลผลเสร็จ ${files.length} รูป (เพิ่มเข้าระบบอัตโนมัติ ${added} รายการ)`);
+  } finally { scanning = false; submitBtn.disabled = false; fileEl.value = ""; }
+}
+
+// ---------- events ----------
+fileEl.addEventListener("change", (e) => processFiles(e.target.files));
+window.addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.items || [])].filter((i) => i.type?.startsWith("image/")).map((i) => i.getAsFile()).filter(Boolean);
+  if (files.length) processFiles(files);
+});
+$("clearSlipBtn").addEventListener("click", () => { currentSlip = ""; fileEl.value = ""; previewBox.hidden = true; say(""); });
+$("joinRoomBtn").addEventListener("click", () => sync(true));
+filterEl.addEventListener("change", render);
+
+window.addEventListener("storage", (e) => {
+  if (e.key === lsKey(room)) { entries = loadLocal(room); render(); }
+});
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (scanning || submitBtn.disabled) return;
+  const amount = parseFloat(amountEl.value);
+  if (!(amount > 0)) return say("กรุณากรอกจำนวนเงินให้มากกว่า 0");
+  submitBtn.disabled = true;
+  try {
+    await addEntry({
+      id: newId(), type: typeEl.value, amount, date: dateEl.value || todayStr(),
+      category: catEl.value.trim() || "รายการทั่วไป", note: noteEl.value.trim(), slipDataUrl: currentSlip
     });
+    resetForm();
+    say(`บันทึกรายการ ${fmt(amount)} แล้ว`);
+  } finally { submitBtn.disabled = false; }
+});
 
-    window.addEventListener("paste", (e) => {
-      const items = (e.clipboardData && e.clipboardData.items) || [];
-      const pastedFiles = [];
-      for (const item of items) {
-        if (item.type && item.type.startsWith("image/")) {
-          const file = item.getAsFile();
-          if (file) pastedFiles.push(file);
-        }
-      }
-      if (pastedFiles.length) {
-        processSlipFiles(pastedFiles);
-      }
-    });
+body.addEventListener("click", async (e) => {
+  const del = e.target.closest("[data-del]");
+  if (del) {
+    if (!confirm("ลบรายการนี้?")) return;
+    const id = del.dataset.del;
+    entries = entries.filter((x) => x.id !== id);
+    saveLocal(); render();
+    try { await cloudDelete(id, room); }
+    catch (err) { console.error(err); say(`ลบในเครื่องแล้ว แต่ลบบน Supabase ไม่สำเร็จ (${err.message})`); }
+    return;
+  }
+  const thumb = e.target.closest(".slip-thumb-btn");
+  const found = thumb && entries.find((x) => x.id === thumb.dataset.id);
+  if (found?.slipDataUrl) {
+    modalImg.src = found.slipDataUrl;
+    $("modalSlipCaption").textContent = `${found.date} • ${found.category} (${fmt(found.amount)})`;
+    modal.hidden = false;
+  }
+});
 
-    clearSlipBtn.addEventListener("click", () => {
-      currentSlipDataUrl = "";
-      slipImageEl.value = "";
-      slipPreviewBox.hidden = true;
-      ocrStatusEl.textContent = "";
-    });
+const closeModal = () => { modal.hidden = true; modalImg.removeAttribute("src"); };
+$("closeSlipModal").addEventListener("click", closeModal);
+$("closeSlipModalBtn").addEventListener("click", closeModal);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !modal.hidden) closeModal(); });
 
-    joinRoomBtn.addEventListener("click", () => {
-      syncCurrentRoom(true);
-    });
+$("exportCsvBtn").addEventListener("click", () => {
+  const rows = [["วันที่", "ประเภท", "หมวดหมู่", "หมายเหตุ", "จำนวนเงิน", "มีสลิป"],
+    ...entries.map((e) => [e.date, e.type === "income" ? "รายรับ" : "รายจ่าย", e.category, e.note || "",
+      e.type === "income" ? e.amount : -e.amount, e.slipDataUrl ? "ใช่" : "ไม่"])];
+  const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: `บัญชี-${room}-${todayStr()}.csv` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 
-    window.addEventListener("storage", (e) => {
-      if (e.key === storageKeyForRoom(currentRoom)) {
-        entries = loadLocalRoomEntries(currentRoom);
-        renderSummary();
-        renderTable();
-      }
-    });
+// ซิงก์อัตโนมัติเมื่อกลับมาที่แท็บ และทุก 20 วินาที
+setInterval(() => { if (!document.hidden && !scanning) sync(false, true); }, 20000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(false, true); });
 
-    slipForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const amount = parseFloat(slipAmountEl.value);
-      if (Number.isNaN(amount) || amount <= 0) {
-        ocrStatusEl.textContent = "กรุณากรอกจำนวนเงินให้มากกว่า 0";
-        return;
-      }
-      const entry = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        type: slipTypeEl.value,
-        amount,
-        date: slipDateEl.value || new Date().toISOString().slice(0, 10),
-        category: slipCategoryEl.value.trim() || "รายการทั่วไป",
-        note: slipNoteEl.value.trim(),
-        slipDataUrl: currentSlipDataUrl
-      };
-      await addEntryToRoom(entry);
-      slipForm.reset();
-      slipDateEl.valueAsDate = new Date();
-      currentSlipDataUrl = "";
-      slipPreviewBox.hidden = true;
-      ocrStatusEl.textContent = `บันทึกรายการ ${formatMoney(amount)} แล้ว`;
-    });
-
-    filterTypeEl.addEventListener("change", renderTable);
-
-    ledgerBody.addEventListener("click", async (e) => {
-      const delBtn = e.target.closest("[data-del]");
-      if (delBtn) {
-        const targetId = delBtn.dataset.del;
-        entries = entries.filter((item) => item.id !== targetId);
-        persistLocalRoomEntries(currentRoom, entries);
-        renderSummary();
-        renderTable();
-
-        if (HAS_CLOUD_SYNC) {
-          try {
-            await deleteCloudEntry(targetId);
-          } catch (err) {
-            console.error("ลบข้อมูลบนคลาวด์ไม่สำเร็จ:", err);
-            ocrStatusEl.textContent = `ลบในเครื่องแล้ว แต่ลบบน Supabase ไม่สำเร็จ (${err.message})`;
-          }
-        }
-        return;
-      }
-      const thumbBtn = e.target.closest(".slip-thumb-btn");
-      if (thumbBtn) {
-        const found = entries.find((item) => item.id === thumbBtn.dataset.id);
-        if (found && found.slipDataUrl) {
-          modalSlipImg.src = found.slipDataUrl;
-          modalSlipCaption.textContent = `${found.date} • ${found.category} (${formatMoney(found.amount)})`;
-          slipModal.hidden = false;
-        }
-      }
-    });
-
-    const closeModal = () => {
-      slipModal.hidden = true;
-      modalSlipImg.src = "";
-    };
-    document.getElementById("closeSlipModal").addEventListener("click", closeModal);
-    document.getElementById("closeSlipModalBtn").addEventListener("click", closeModal);
-
-    exportCsvBtn.addEventListener("click", () => {
-      const rows = [["วันที่", "ประเภท", "หมวดหมู่", "หมายเหตุ", "จำนวนเงิน", "มีสลิป"]];
-      entries.forEach((item) => {
-        rows.push([
-          item.date,
-          item.type === "income" ? "รายรับ" : "รายจ่าย",
-          item.category,
-          item.note || "",
-          item.type === "income" ? item.amount : -item.amount,
-          item.slipDataUrl ? "ใช่" : "ไม่"
-        ]);
-      });
-      const csv = rows
-        .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
-        .join("\n");
-      const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `บัญชี-${currentRoom}-${new Date().toISOString().slice(0, 10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-    });
-
-    syncCurrentRoom(false);
-  </script>
+sync(false);
+</script>
 </body>
 </html>
