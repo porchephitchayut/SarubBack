@@ -281,7 +281,7 @@ async function compress(file) {
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       return c.toDataURL("image/jpeg", q);
     };
-    return { small: shrink(960, 0.78), big: shrink(1500, 0.9) };
+    return { small: shrink(960, 0.78), big: null };
   } finally { URL.revokeObjectURL(url); }
 }
 
@@ -290,7 +290,7 @@ function cropForOcr(img, topRatio, hRatio, scale, filter) {
   const w = img.naturalWidth, h = img.naturalHeight;
   const sy = Math.floor(h * topRatio), sh = Math.max(1, Math.floor(h * hRatio));
   const c = document.createElement("canvas");
-  scale = Math.min(scale, 2200 / w);
+  scale = Math.min(scale, 2400 / w);
   c.width = Math.round(w * scale); c.height = Math.round(sh * scale);
   const ctx = c.getContext("2d");
   ctx.filter = filter;
@@ -455,7 +455,7 @@ async function processSlip(file, i, n) {
   currentSlip = small;
   previewImg.src = small; previewBox.hidden = false;
 
-  const img = await loadImg(big);
+  const img = await loadImg(small);
   const qr = await scanQrFast(img);
   if (qr && isDuplicateRef(qr.transRef)) {
     say(`${tag}พบเลขอ้างอิงซ้ำ (${qr.transRef}) ในห้อง "${room}" แล้ว`);
@@ -466,21 +466,18 @@ async function processSlip(file, i, n) {
   let amount = qr?.amount || null, date = qr?.date || null;
   const t0 = performance.now();
   let method = qr?.amount ? "อ่านจาก QR" : "", sure = !!qr?.amount, cands = [];
-  if (!amount) {
+  if (!(amount && date)) {
     say(`${tag}กำลังสแกนยอดเงินและวันที่...`);
-    const AMT = () => otsu(cropForOcr(img, 0.2, 0.42, 2, "grayscale(1)"));
+    const AMT = () => cropForOcr(img, 0.2, 0.42, 2.5, "grayscale(1) contrast(1.8) brightness(1.08)");
     const FULL = () => cropForOcr(img, 0.05, 0.95, 2, "grayscale(1) contrast(1.55) brightness(1.06)");
     try {
-      const t1 = await ocr(FULL(), "3", "tha+eng");
-      date = date || parseSlipDate(t1);
-      const c1 = amountCands(t1);
-      let c2 = [];
-      try { c2 = amountCands(await ocr(AMT(), "6", "eng", "0123456789.,")); } catch {}
-      const v1 = c1[0]?.val ?? null, v2 = c2[0]?.val ?? null;
-      amount = v1 ?? v2;
-      sure = v1 !== null && v1 === v2;
-      cands = [...new Set([...c1, ...c2].map((c) => c.val))].slice(0, 5);
-      method = sure ? "OCR 2 วิธีตรงกัน" : "OCR 2 วิธีไม่ตรงกัน";
+      if (!amount) amount = extractAmount(await ocr(AMT(), "6", "tha+eng"));
+      if (!amount || !date) {
+        const text = await ocr(FULL(), "3", "tha+eng");
+        amount = amount || extractAmount(text);
+        date = date || parseSlipDate(text);
+      }
+      method = "OCR แบบเดียวกับคอม";
     } catch (err) { console.error("OCR:", err); method += " (ผิดพลาด)"; }
   }
   const info = `${method || "-"} · ${((performance.now() - t0) / 1000).toFixed(1)} วิ`;
@@ -492,8 +489,7 @@ async function processSlip(file, i, n) {
   }
   amountEl.value = amount.toFixed(2);
   catEl.value = catEl.value.trim() || "สลิปโอนเงิน";
-  showChips(cands);
-  if (!autoAdd.checked || !sure) { say(`${tag}${sure ? "" : "⚠ ไม่แน่ใจ ตรวจยอดก่อน — "}อ่านยอดได้ ${fmt(amount)} — ตรวจสอบแล้วกด "บันทึกลงบัญชี" [${info}]`); return true; }
+  if (!autoAdd.checked) { say(`${tag}อ่านยอดได้ ${fmt(amount)} — ตรวจสอบแล้วกด "บันทึกลงบัญชี" [${info}]`); return true; }
 
   const finalDate = dateEl.value || todayStr();
   await addEntry({
