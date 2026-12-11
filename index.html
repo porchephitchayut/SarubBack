@@ -12,7 +12,17 @@
 </head>
 <body>
 <nav class="navbar" aria-label="Primary Navigation">
-  <a href="./" class="nav-logo"><span>สรุปเถื่อน</span></a>
+  <a href="#home" class="nav-logo">
+    <span class="nav-logo-frame">
+      <img src="/src/img/logo.jpg" onerror="if(!this.dataset.f){this.dataset.f=1;this.src='./src/img/logo.jpg';}else if(this.dataset.f==1){this.dataset.f=2;this.src='/scr/img/logo.jpg';}" alt="โลโก้ สรุปเถื่อน">
+    </span>
+    <span>สรุปเถื่อน</span>
+  </a>
+  <ul class="nav-links">
+    <li><a href="#home">หน้าหลัก</a></li>
+    <li><a href="#summary">รายการสลิป</a></li>
+    <li><a href="#credit">เกี่ยวกับ</a></li>
+  </ul>
 </nav>
 
 <main class="ledger-app" id="home">
@@ -119,6 +129,18 @@
     </div>
   </section>
 </main>
+
+<footer class="app-footer" id="credit">
+  <div class="footer-content">
+    <div class="footer-brand">
+      <img src="/src/img/logo.jpg" onerror="if(!this.dataset.f){this.dataset.f=1;this.src='./src/img/logo.jpg';}else if(this.dataset.f==1){this.dataset.f=2;this.src='/scr/img/logo.jpg';}" alt="โลโก้ สรุปเถื่อน" class="footer-logo">
+      <span><strong>สรุปเถื่อน</strong> — ระบบบันทึกรายรับ-รายจ่ายและสแกนสลิปอัตโนมัติ</span>
+    </div>
+    <p class="footer-credit">
+      สร้างโดย <strong>พิชญุตม์ เอื้อจิรวาณิชย์</strong> &copy; 2026
+    </p>
+  </div>
+</footer>
 
 <div class="slip-modal" id="slipModal" hidden>
   <div class="slip-modal-backdrop" id="closeSlipModal"></div>
@@ -289,6 +311,17 @@ async function addEntry(entry) {
   } finally { busyWrites--; }
 }
 
+async function deleteEntry(id) {
+  const idx = entries.findIndex((x) => x.id === id);
+  if (idx < 0) return;
+  entries.splice(idx, 1);
+  saveLocal(); render();
+  busyWrites++;
+  try { await cloudDelete(id, room); }
+  catch (err) { console.error(err); say(`ลบในเครื่องแล้ว แต่ลบในคลาวด์ไม่สำเร็จ (${err.message})`); }
+  finally { busyWrites--; }
+}
+
 // ---------- render ----------
 function render() {
   let inc = 0, exp = 0;
@@ -321,7 +354,6 @@ const loadScript = (src) => new Promise((ok, no) => {
   document.head.appendChild(s);
 });
 
-// แยกภาพ 2 ชุด: small (บีบอัดเก็บลงฐานข้อมูล) และ work (คมชัดไม่มีคราบ JPEG สำหรับ QR + OCR)
 async function prepareImage(file) {
   const url = URL.createObjectURL(file);
   try {
@@ -345,13 +377,12 @@ async function prepareImage(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-// ตัดแนวตั้ง + ปรับขาวดำ/คอนทราสต์/ความสว่างระดับพิกเซล (ทำงานเหมือนคอม 100% บน iOS & Android)
 function cropForOcr(src, topRatio, hRatio, scale, contrast = 1, brightness = 1) {
   const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
   const sy = Math.floor(h * topRatio), sh = Math.max(1, Math.floor(h * hRatio));
   scale = Math.min(scale, 1800 / w);
   const area = (w * scale) * (sh * scale);
-  if (area > 3400000) scale *= Math.sqrt(3400000 / area); // กัน Canvas ล้นแรมบน iOS
+  if (area > 3400000) scale *= Math.sqrt(3400000 / area);
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(w * scale));
   c.height = Math.max(1, Math.round(sh * scale));
@@ -371,7 +402,6 @@ function cropForOcr(src, topRatio, hRatio, scale, contrast = 1, brightness = 1) 
   return c;
 }
 
-// Otsu: แปลงเป็นขาวดำแบบหาค่าตัดอัตโนมัติ (รองรับทั้งสลิปพื้นสว่างและธีมมืด)
 function otsu(c) {
   const ctx = c.getContext("2d", { willReadFrequently: true }), d = ctx.getImageData(0, 0, c.width, c.height), px = d.data;
   const hist = new Array(256).fill(0), total = px.length / 4;
@@ -421,7 +451,6 @@ async function ocr(canvas, psm, lang = "eng", whitelist = "") {
   }
 }
 
-// อ่าน QR: ใช้ BarcodeDetector ของเครื่องถ้ามี ไม่งั้นใช้ jsQR
 async function scanQrFast(src) {
   if ("BarcodeDetector" in window) {
     try {
@@ -497,25 +526,20 @@ function parseSlipDate(text) {
   return null;
 }
 
-// ---------- สกัดยอดเงิน / ราคา (รองรับทั้งบรรทัดเดียวกัน, บรรทัดถัดไป, สัญลักษณ์ ฿/B, และทศนิยมคลาดเคลื่อน) ----------
 function amountCands(text) {
   const raw = String(text || ""), cands = [];
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const KW_RE = /(ยอดโอน|จำนวนเงิน|ยอดชำระ|รวมทั้งสิ้น|รวมเงิน|บาท|thb|amount|total|transfer)/i;
-  // เพิ่ม วอลเล็ท/wallet เพื่อไม่ให้ยอดเงินคงเหลือใน TrueMoney Wallet ถูกเลือกเป็นยอดโอน
   const NOISE_RE = /(คงเหลือ|balance|วอลเล็ท|วอลเลท|wallet|ref|เลขที่|อ้างอิง|รหัส|fee|ค่าธรรมเนียม|cqr|เวลา|time|พร้อมเพย์|promptpay|บัญชี|account|โทร|tel|\bน\.|\b[ap]m\b)/i;
 
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
     const prev = idx > 0 ? lines[idx - 1] : "";
     const prevHasNum = /\d/.test(prev);
-    // ข้ามบรรทัดเลขบัญชี/เบอร์โทรที่มีขีดคั่นหลายช่วง เช่น 123-4-56789-0
     if (/\d{2,4}-\d{1,4}-\d{3,}/.test(line)) continue;
 
     const noise = NOISE_RE.test(line) || (!prevHasNum && /(คงเหลือ|balance|fee|ค่าธรรมเนียม)/i.test(prev));
     const kw = KW_RE.test(line) || (!prevHasNum && /(ยอดโอน|จำนวนเงิน|ยอดชำระ|รวมทั้งสิ้น|amount|total)/i.test(prev));
-
-    // แปลงทศนิยมที่ OCR อ่านผิดเป็นลูกน้ำก่อนคำว่า บาท/THB เช่น "500,00 บาท" -> "500.00 บาท"
     const cleanLine = line.replace(/([0-9]),([0-9]{2})(?=\s*(?:บาท|THB|฿|$))/gi, "$1.$2");
 
     const ms = cleanLine.match(/(?:THB|฿|B(?=[0-9]))?\s*(?:[0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]{1,2})|[0-9]+\.[0-9]{2}|[0-9]{1,3}(?:,[0-9]{3})*(?=\s*(?:บาท|THB))|[0-9]+(?=\s*(?:บาท|THB)))/gi);
@@ -568,12 +592,10 @@ function matchMyTokens(regionText, tokens) {
   if (!hay || !tokens.length) return false;
   if (!fuzzyIncludes(hay, tokens[0])) return false;
   if (!tokens[1]) return true;
-  // รองรับทั้งนามสกุลเต็ม (เผื่อ OCR เพี้ยน 1 ตัว) และนามสกุลที่ถูกปิดเป็นตัวย่อ เช่น "สมชาย ใ."
   const surPrefix = tokens[1].slice(0, Math.min(2, tokens[1].length));
   return fuzzyIncludes(hay, surPrefix) || hay.includes(tokens[1][0]);
 }
 
-// คืน "income" ถ้าผู้รับตรงชื่อ, "expense" ถ้าไม่ตรง, null ถ้าหาโซนผู้รับในสลิปไม่เจอ
 function detectType(text, myName) {
   const tokens = String(myName || "")
     .replace(/นางสาว|น\.ส\.|น\.ส|นาย|นาง|ด\.ช\.|ด\.ญ\.|mrs?\.?|miss|ms\.?|คุณ/gi, " ")
@@ -583,7 +605,6 @@ function detectType(text, myName) {
   const t = String(text || "");
   const STOP_RE = /จำนวนเงิน|ยอดโอน|ยอดชำระ|ค่าธรรมเนียม|รหัสอ้างอิง|เลขที่รายการ|เลขที่ทำรายการ|เลขที่อ้างอิง|transaction|\bref\b/i;
 
-  // 1) หาคำบ่งชี้ผู้รับโดยตรง (รวมคำที่ OCR ภาษาไทยมักอ่านสระ/วรรณยุกต์เพี้ยน และคำว่า "ถึง" ของ TrueMoney)
   const r = t.search(/ไปยัง|ไปยง|ไปที่|ไปที|ผู้รับ|ผุ้รับ|ปลายทาง|เข้าบัญชี|รับโอน|(?<![\u0E00-\u0E7F])ถึง|(?<![a-z])to(?![a-z])/i);
   if (r >= 0) {
     let region = t.slice(r, r + 240);
@@ -594,14 +615,12 @@ function detectType(text, myName) {
     return matchMyTokens(region, tokens) ? "income" : "expense";
   }
 
-  // 2) สลิปที่มีคำว่า "จาก / ผู้โอน / ผู้ส่ง" แต่ไม่มีคำว่า "ไปยัง" (เช่น KBank ใช้ลูกศร ↓ หรือ OCR อ่านคำว่าไปยังหลุด)
   const f = t.search(/จาก|ผู้โอน|ผู้ส่ง|(?<![a-z])from(?![a-z])/i);
   if (f >= 0) {
     let afterFrom = t.slice(f, f + 380);
     const stop = afterFrom.search(STOP_RE);
     if (stop > 0) afterFrom = afterFrom.slice(0, stop);
     const lines = afterFrom.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    // หาบรรทัดเลขบัญชีที่ถูกเซ็นเซอร์ของผู้โอน (เช่น xxx-x-x1234-x หรือ ***1234) เพื่อตัดเข้าโซนผู้รับด้านล่าง
     const maskIdx = lines.findIndex((l, idx) => idx > 0 && /([xX*•]{2,}|\d{3}-[\dxX*•])/.test(l));
     if (maskIdx >= 0 && maskIdx + 1 < lines.length) {
       const senderZone = lines.slice(0, maskIdx + 1).join(" ");
@@ -619,7 +638,6 @@ function detectType(text, myName) {
     }
   }
 
-  // 3) กรณีไม่เจอทั้งคำว่า "จาก" และ "ไปยัง" (เช่น OCR หลุดหัวข้อ): เทียบโซนบน (ผู้โอน) กับโซนล่าง (ผู้รับ)
   const cut = t.search(STOP_RE);
   const bodyLines = (cut > 0 ? t.slice(0, cut) : t)
     .split(/\r?\n/)
@@ -674,7 +692,6 @@ async function processSlip(file, i, n) {
       amount = amount || extractAmount(t1) || extractAmount(t2);
       date = date || parseSlipDate(t2) || parseSlipDate(t1);
 
-      // รอบสำรอง Otsu ขาว-ดำกลับสีอัตโนมัติ (ช่วยสลิปธีมมืดหรือตัวอักษรจาง)
       const needName = typeAutoOn() && !(detectType(t2, myNameEl.value) ?? detectType(t1, myNameEl.value));
       if (!amount || needName) {
         try {
@@ -689,163 +706,179 @@ async function processSlip(file, i, n) {
       method = "OCR แบบเดียวกับคอม";
     }
 
-    // ---------- TrueMoney: ตรวจแบรนด์ + เลขที่รายการ (กันสลิปซ้ำ) ----------
     const allText = `${t1}\n${t2}\n${t3}`;
     const isTM = /true\s*-?\s*money|ทรู\s*มันนี่/i.test(allText);
-    const ocrRef = (allText.match(/(?:เลขที่ทำรายการ|เลขที่รายการ|รหัสอ้างอิง|transaction\s*id)\s*[:：]?\s*([0-9A-Za-z]{10,})/i) || [])[1] || "";
-    if (ocrRef && !qr?.transRef && isDuplicateRef(ocrRef)) {
+    const ocrRef = (allText.match(/(?:เลขที่ทำรายการ|เลขที่รายการ|รหัสอ้างอิง|transaction\s*id)\s*[:：]?\s*([A-Z0-9-]{8,})/i) || [])[1];
+    if (ocrRef && isDuplicateRef(ocrRef)) {
       say(`${tag}พบเลขที่รายการซ้ำ (${ocrRef}) ในห้อง "${room}" แล้ว`);
       return "dup";
     }
-    if ((isTM || ocrRef) && !qr?.transRef && !noteEl.value.includes("Ref:")) {
-      const bits = [isTM && "TrueMoney", ocrRef && `Ref: ${ocrRef}`].filter(Boolean).join(" • ");
-      noteEl.value = noteEl.value.trim() ? `${bits} • ${noteEl.value.trim()}` : bits;
+    if (ocrRef && !noteEl.value.trim()) {
+      noteEl.value = isTM ? `TrueMoney • Ref: ${ocrRef}` : `Ref: ${ocrRef}`;
+    } else if (isTM && !noteEl.value.trim()) {
+      noteEl.value = "TrueMoney Wallet";
     }
 
-    let info = `${method || "-"} · ${((performance.now() - t0) / 1000).toFixed(1)} วิ`;
-
-    const isAuto = typeEl.value === "auto";
-    const autoType = typeAutoOn()
-      ? (detectType(t2, myNameEl.value) ?? detectType(t1, myNameEl.value) ?? detectType(t3, myNameEl.value))
-      : null;
-    const resolvedType = isAuto ? (autoType || "expense") : typeEl.value;
-    pendingType = resolvedType;
-    if (isAuto) info += ` · ประเภท: ${resolvedType === "income" ? "รายรับ" : "รายจ่าย"} (${autoType ? "ตามชื่อผู้รับ" : myNameEl.value.trim() ? "หาชื่อผู้รับไม่เจอ → รายจ่าย" : "ยังไม่ได้กรอกชื่อ → รายจ่าย"})`;
     if (date) dateEl.value = date;
-    if (!amount) {
-      say(`${tag}${qr ? `อ่าน QR ได้ (${qr.noteText}) แต่` : ""}สแกนไม่พบยอดเงินชัดเจน กรุณากรอกยอดเงินแล้วกดบันทึกลงบัญชี [${info}]`);
-      return false;
-    }
-    amountEl.value = amount.toFixed(2);
-    catEl.value = catEl.value.trim() || (isTM ? "สลิป TrueMoney" : "สลิปโอนเงิน");
     showChips(cands);
-    if (!autoAdd.checked) { say(`${tag}อ่านยอดได้ ${fmt(amount)} — เลือก รายรับ/รายจ่าย ตรวจยอด (กดปุ่มยอดอื่นได้ถ้าผิด) แล้วกด "บันทึกลงบัญชี" [${info}]`); return true; }
 
-    const finalDate = dateEl.value || todayStr();
-    await addEntry({
-      id: newId(), type: resolvedType, amount, date: finalDate, category: catEl.value.trim(),
-      note: noteEl.value.trim() || qr?.noteText || "เพิ่มอัตโนมัติจากรูปสลิป", slipDataUrl: currentSlip
-    });
-    say(`${tag}เพิ่มยอด ${fmt(amount)} (วันที่ ${finalDate}) เข้าห้อง "${room}" แล้ว [${info}]`);
-    resetForm();
-    return true;
+    let resolvedType = typeEl.value === "income" ? "income" : "expense";
+    if (typeAutoOn()) {
+      const found = detectType(t2, myNameEl.value) ?? detectType(t1, myNameEl.value) ?? detectType(t3, myNameEl.value);
+      if (found) resolvedType = found;
+    }
+    pendingType = resolvedType;
+
+    const sec = ((performance.now() - t0) / 1000).toFixed(1);
+    if (amount) {
+      amountEl.value = amount.toFixed(2);
+      if (!catEl.value.trim()) {
+        catEl.value = isTM ? "สลิป TrueMoney" : (resolvedType === "income" ? "รับโอนเงิน" : "สลิปโอนจ่าย");
+      }
+
+      if (autoAdd.checked) {
+        const entry = {
+          id: newId(),
+          type: resolvedType,
+          amount,
+          date: dateEl.value || todayStr(),
+          category: catEl.value.trim() || "รายการจากสลิป",
+          note: noteEl.value.trim(),
+          slipDataUrl: small
+        };
+        resetForm();
+        await addEntry(entry);
+        say(`${tag}เพิ่มอัตโนมัติสำเร็จ ${fmt(amount)} (${resolvedType === "income" ? "รายรับ" : "รายจ่าย"}) [${method} ${sec}s]`);
+        return "added";
+      } else {
+        say(`${tag}สแกนพบยอด ${fmt(amount)} (${resolvedType === "income" ? "รายรับ" : "รายจ่าย"}) [${method} ${sec}s] — กดบันทึกลงบัญชี`);
+        return "ready";
+      }
+    } else {
+      say(`${tag}ไม่พบยอดเงินอัตโนมัติ (${sec}s) กรุณากรอกจำนวนเงินด้วยตนเอง`);
+      return "manual";
+    }
   } finally {
     releaseCanvas(work);
   }
 }
 
-let waitUser = null;
-const releaseUser = () => { if (waitUser) { waitUser(); waitUser = null; } };
-
-async function processFiles(list) {
-  const files = Array.from(list || []).filter((f) => !f.type || f.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|heic|heif|bmp)$/i.test(f.name || ""));
-  if (!files.length || scanning || waitUser) return;
-  scanning = true; submitBtn.disabled = true;
+async function handleFiles(files) {
+  const list = [...(files || [])].filter((f) => f.type.startsWith("image/"));
+  if (!list.length || scanning) return;
+  scanning = true;
+  submitBtn.disabled = true;
   try {
-    let added = 0;
-    for (let i = 0; i < files.length; i++) {
-      try {
-        const res = await processSlip(files[i], i, files.length);
-        if (res === true && autoAdd.checked) added++;
-        if (res !== "dup" && !autoAdd.checked && i < files.length - 1) {
-          say(`รูป ${i + 1}/${files.length}: เลือกรายรับ/รายจ่ายและตรวจยอด แล้วกด "บันทึกลงบัญชี" (หรือ "ลบรูปสลิป" เพื่อข้าม) จึงจะอ่านรูปถัดไป`);
-          scanning = false; submitBtn.disabled = false;
-          await new Promise((r) => (waitUser = r));
-          scanning = true; submitBtn.disabled = true;
-        }
-      }
-      catch (err) { console.error(err); say(`สแกนสลิปรูปที่ ${i + 1} ไม่สำเร็จ`); }
+    let added = 0, dup = 0;
+    for (let i = 0; i < list.length; i++) {
+      const r = await processSlip(list[i], i, list.length);
+      if (r === "added") added++;
+      else if (r === "dup") dup++;
     }
-    if (files.length > 1 && autoAdd.checked) say(`ประมวลผลเสร็จ ${files.length} รูป (เพิ่มเข้าระบบอัตโนมัติ ${added} รายการ)`);
-  } finally { scanning = false; submitBtn.disabled = false; fileEl.value = ""; }
+    if (list.length > 1) {
+      say(`ประมวลผลครบ ${list.length} สลิป (เพิ่มอัตโนมัติ ${added} รายการ${dup ? `, ข้ามซ้ำ ${dup}` : ""})`);
+    }
+  } finally {
+    scanning = false;
+    submitBtn.disabled = false;
+    fileEl.value = "";
+  }
 }
 
 // ---------- events ----------
-fileEl.addEventListener("change", (e) => processFiles(e.target.files));
-window.addEventListener("paste", (e) => {
-  const files = [...(e.clipboardData?.items || [])].filter((i) => i.type?.startsWith("image/")).map((i) => i.getAsFile()).filter(Boolean);
-  if (files.length) processFiles(files);
+fileEl.addEventListener("change", (e) => handleFiles(e.target.files));
+document.addEventListener("paste", (e) => {
+  const items = [...(e.clipboardData?.items || [])];
+  const imgs = items.filter((it) => it.type.startsWith("image/")).map((it) => it.getAsFile()).filter(Boolean);
+  if (imgs.length) handleFiles(imgs);
 });
-$("clearSlipBtn").addEventListener("click", () => { currentSlip = ""; fileEl.value = ""; previewBox.hidden = true; chipsEl.innerHTML = ""; say(""); releaseUser(); });
-$("joinRoomBtn").addEventListener("click", () => sync(true));
-filterEl.addEventListener("change", render);
 
-window.addEventListener("storage", (e) => {
-  if (e.key === lsKey(room)) { entries = loadLocal(room); render(); }
+$("clearSlipBtn").addEventListener("click", () => {
+  currentSlip = "";
+  previewBox.hidden = true;
+  chipsEl.innerHTML = "";
+  say("");
 });
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (scanning || submitBtn.disabled) return;
   const amount = parseFloat(amountEl.value);
-  if (!(amount > 0)) return say("กรุณากรอกจำนวนเงินให้มากกว่า 0");
-  submitBtn.disabled = true;
-  try {
-    await addEntry({
-      id: newId(), type: typeEl.value === "auto" ? (pendingType || "expense") : typeEl.value, amount, date: dateEl.value || todayStr(),
-      category: catEl.value.trim() || "รายการทั่วไป", note: noteEl.value.trim(), slipDataUrl: currentSlip
-    });
-    resetForm();
-    say(`บันทึกรายการ ${fmt(amount)} แล้ว`);
-    releaseUser();
-  } finally { submitBtn.disabled = false; }
+  if (!(amount > 0)) return say("กรุณากรอกจำนวนเงินที่ถูกต้อง");
+  const entryType = pendingType || (typeEl.value === "income" ? "income" : "expense");
+  const entry = {
+    id: newId(),
+    type: entryType,
+    amount,
+    date: dateEl.value || todayStr(),
+    category: catEl.value.trim() || "รายการทั่วไป",
+    note: noteEl.value.trim(),
+    slipDataUrl: currentSlip
+  };
+  resetForm();
+  await addEntry(entry);
+  say(`บันทึกรายการ ${fmt(entry.amount)} เรียบร้อยแล้ว`);
 });
 
 body.addEventListener("click", async (e) => {
-  const tg = e.target.closest("[data-toggle]");
-  if (tg) {
-    const x = entries.find((i) => i.id === tg.dataset.toggle);
-    if (x) updateEntry(x.id, { type: x.type === "income" ? "expense" : "income" });
+  const toggleBtn = e.target.closest("[data-toggle]");
+  if (toggleBtn) {
+    const id = toggleBtn.dataset.toggle;
+    const item = entries.find((x) => x.id === id);
+    if (item) await updateEntry(id, { type: item.type === "income" ? "expense" : "income" });
     return;
   }
-  const ed = e.target.closest("[data-edit]");
-  if (ed) {
-    const x = entries.find((i) => i.id === ed.dataset.edit);
-    if (!x) return;
-    const v = parseFloat(String(prompt("แก้จำนวนเงิน (บาท)", x.amount) ?? "").replace(/,/g, ""));
-    if (v > 0) updateEntry(x.id, { amount: v });
+
+  const editCell = e.target.closest("[data-edit]");
+  if (editCell) {
+    const id = editCell.dataset.edit;
+    const item = entries.find((x) => x.id === id);
+    if (!item) return;
+    const next = prompt("แก้ไขจำนวนเงิน (บาท):", item.amount.toFixed(2));
+    const val = parseFloat(next);
+    if (next !== null && val > 0) await updateEntry(id, { amount: val });
     return;
   }
-  const del = e.target.closest("[data-del]");
-  if (del) {
-    if (!confirm("ลบรายการนี้?")) return;
-    const id = del.dataset.del;
-    entries = entries.filter((x) => x.id !== id);
-    saveLocal(); render();
-    try { await cloudDelete(id, room); }
-    catch (err) { console.error(err); say(`ลบในเครื่องแล้ว แต่ลบบน Supabase ไม่สำเร็จ (${err.message})`); }
+
+  const thumbBtn = e.target.closest("[data-id]");
+  if (thumbBtn) {
+    const item = entries.find((x) => x.id === thumbBtn.dataset.id);
+    if (item && item.slipDataUrl) {
+      modalImg.src = item.slipDataUrl;
+      $("modalSlipCaption").textContent = `${item.category} • ${fmt(item.amount)} (${item.date})`;
+      modal.hidden = false;
+    }
     return;
   }
-  const thumb = e.target.closest(".slip-thumb-btn");
-  const found = thumb && entries.find((x) => x.id === thumb.dataset.id);
-  if (found?.slipDataUrl) {
-    modalImg.src = found.slipDataUrl;
-    $("modalSlipCaption").textContent = `${found.date} • ${found.category} (${fmt(found.amount)})`;
-    modal.hidden = false;
+
+  const delBtn = e.target.closest("[data-del]");
+  if (delBtn) {
+    if (confirm("ต้องการลบรายการนี้ใช่หรือไม่?")) await deleteEntry(delBtn.dataset.del);
   }
 });
 
-const closeModal = () => { modal.hidden = true; modalImg.removeAttribute("src"); };
-$("closeSlipModal").addEventListener("click", closeModal);
-$("closeSlipModalBtn").addEventListener("click", closeModal);
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !modal.hidden) closeModal(); });
+$("closeSlipModal").addEventListener("click", () => (modal.hidden = true));
+$("closeSlipModalBtn").addEventListener("click", () => (modal.hidden = true));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") modal.hidden = true; });
+
+filterEl.addEventListener("change", render);
+$("joinRoomBtn").addEventListener("click", () => sync(true, false));
+roomInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sync(true, false); } });
 
 $("exportCsvBtn").addEventListener("click", () => {
-  const rows = [["วันที่", "ประเภท", "หมวดหมู่", "หมายเหตุ", "จำนวนเงิน", "มีสลิป"],
-    ...entries.map((e) => [e.date, e.type === "income" ? "รายรับ" : "รายจ่าย", e.category, e.note || "",
-      e.type === "income" ? e.amount : -e.amount, e.slipDataUrl ? "ใช่" : "ไม่"])];
-  const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
-  const url = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: `บัญชี-${room}-${todayStr()}.csv` });
+  const rows = [["วันที่", "ประเภท", "หมวดหมู่", "หมายเหตุ", "จำนวนเงิน"]];
+  for (const e of entries) {
+    rows.push([e.date, e.type === "income" ? "รายรับ" : "รายจ่าย", e.category, e.note, e.amount.toFixed(2)]);
+  }
+  const csv = "\uFEFF" + rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+  a.download = `sarup-thuean-${room}-${todayStr()}.csv`;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-// ซิงก์อัตโนมัติเมื่อกลับมาที่แท็บ และทุก 20 วินาที
-setInterval(() => { if (!document.hidden && !scanning) sync(false, true); }, 20000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(false, true); });
-
-sync(false);
+// เริ่มต้นซิงก์ข้อมูลและรีเฟรชอัตโนมัติทุก 15 วินาที
+sync(false, false);
+setInterval(() => sync(false, true), 15000);
 </script>
 </body>
 </html>
