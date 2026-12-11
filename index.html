@@ -502,7 +502,8 @@ function amountCands(text) {
   const raw = String(text || ""), cands = [];
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const KW_RE = /(ยอดโอน|จำนวนเงิน|ยอดชำระ|รวมทั้งสิ้น|รวมเงิน|บาท|thb|amount|total|transfer)/i;
-  const NOISE_RE = /(คงเหลือ|balance|ref|เลขที่|อ้างอิง|รหัส|fee|ค่าธรรมเนียม|cqr|เวลา|time|พร้อมเพย์|promptpay|บัญชี|account|โทร|tel|\bน\.|\b[ap]m\b)/i;
+  // เพิ่ม วอลเล็ท/wallet เพื่อไม่ให้ยอดเงินคงเหลือใน TrueMoney Wallet ถูกเลือกเป็นยอดโอน
+  const NOISE_RE = /(คงเหลือ|balance|วอลเล็ท|วอลเลท|wallet|ref|เลขที่|อ้างอิง|รหัส|fee|ค่าธรรมเนียม|cqr|เวลา|time|พร้อมเพย์|promptpay|บัญชี|account|โทร|tel|\bน\.|\b[ap]m\b)/i;
 
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
@@ -580,21 +581,21 @@ function detectType(text, myName) {
   if (!tokens.length) return null;
 
   const t = String(text || "");
-  const STOP_RE = /จำนวนเงิน|ยอดโอน|ยอดชำระ|ค่าธรรมเนียม|รหัสอ้างอิง|เลขที่รายการ|เลขที่อ้างอิง|\bref\b/i;
+  const STOP_RE = /จำนวนเงิน|ยอดโอน|ยอดชำระ|ค่าธรรมเนียม|รหัสอ้างอิง|เลขที่รายการ|เลขที่ทำรายการ|เลขที่อ้างอิง|transaction|\bref\b/i;
 
-  // 1) หาคำบ่งชี้ผู้รับโดยตรง (รวมคำที่ OCR ภาษาไทยมักอ่านสระ/วรรณยุกต์เพี้ยน)
-  const r = t.search(/ไปยัง|ไปยง|ไปที่|ไปที|ผู้รับ|ผุ้รับ|ปลายทาง|เข้าบัญชี|รับโอน|(?<![a-z])to(?![a-z])/i);
+  // 1) หาคำบ่งชี้ผู้รับโดยตรง (รวมคำที่ OCR ภาษาไทยมักอ่านสระ/วรรณยุกต์เพี้ยน และคำว่า "ถึง" ของ TrueMoney)
+  const r = t.search(/ไปยัง|ไปยง|ไปที่|ไปที|ผู้รับ|ผุ้รับ|ปลายทาง|เข้าบัญชี|รับโอน|(?<![\u0E00-\u0E7F])ถึง|(?<![a-z])to(?![a-z])/i);
   if (r >= 0) {
     let region = t.slice(r, r + 240);
-    const f = region.slice(4).search(/จาก|ผู้โอน|(?<![a-z])from(?![a-z])/i);
+    const f = region.slice(4).search(/จาก|ผู้โอน|ผู้ส่ง|(?<![a-z])from(?![a-z])/i);
     if (f > 0) region = region.slice(0, f + 4);
     const stop = region.search(STOP_RE);
     if (stop > 0) region = region.slice(0, stop);
     return matchMyTokens(region, tokens) ? "income" : "expense";
   }
 
-  // 2) สลิปที่มีคำว่า "จาก / ผู้โอน" แต่ไม่มีคำว่า "ไปยัง" (เช่น KBank ใช้ลูกศร ↓ หรือ OCR อ่านคำว่าไปยังหลุด)
-  const f = t.search(/จาก|ผู้โอน|(?<![a-z])from(?![a-z])/i);
+  // 2) สลิปที่มีคำว่า "จาก / ผู้โอน / ผู้ส่ง" แต่ไม่มีคำว่า "ไปยัง" (เช่น KBank ใช้ลูกศร ↓ หรือ OCR อ่านคำว่าไปยังหลุด)
+  const f = t.search(/จาก|ผู้โอน|ผู้ส่ง|(?<![a-z])from(?![a-z])/i);
   if (f >= 0) {
     let afterFrom = t.slice(f, f + 380);
     const stop = afterFrom.search(STOP_RE);
@@ -687,6 +688,20 @@ async function processSlip(file, i, n) {
       }
       method = "OCR แบบเดียวกับคอม";
     }
+
+    // ---------- TrueMoney: ตรวจแบรนด์ + เลขที่รายการ (กันสลิปซ้ำ) ----------
+    const allText = `${t1}\n${t2}\n${t3}`;
+    const isTM = /true\s*-?\s*money|ทรู\s*มันนี่/i.test(allText);
+    const ocrRef = (allText.match(/(?:เลขที่ทำรายการ|เลขที่รายการ|รหัสอ้างอิง|transaction\s*id)\s*[:：]?\s*([0-9A-Za-z]{10,})/i) || [])[1] || "";
+    if (ocrRef && !qr?.transRef && isDuplicateRef(ocrRef)) {
+      say(`${tag}พบเลขที่รายการซ้ำ (${ocrRef}) ในห้อง "${room}" แล้ว`);
+      return "dup";
+    }
+    if ((isTM || ocrRef) && !qr?.transRef && !noteEl.value.includes("Ref:")) {
+      const bits = [isTM && "TrueMoney", ocrRef && `Ref: ${ocrRef}`].filter(Boolean).join(" • ");
+      noteEl.value = noteEl.value.trim() ? `${bits} • ${noteEl.value.trim()}` : bits;
+    }
+
     let info = `${method || "-"} · ${((performance.now() - t0) / 1000).toFixed(1)} วิ`;
 
     const isAuto = typeEl.value === "auto";
@@ -702,7 +717,7 @@ async function processSlip(file, i, n) {
       return false;
     }
     amountEl.value = amount.toFixed(2);
-    catEl.value = catEl.value.trim() || "สลิปโอนเงิน";
+    catEl.value = catEl.value.trim() || (isTM ? "สลิป TrueMoney" : "สลิปโอนเงิน");
     showChips(cands);
     if (!autoAdd.checked) { say(`${tag}อ่านยอดได้ ${fmt(amount)} — เลือก รายรับ/รายจ่าย ตรวจยอด (กดปุ่มยอดอื่นได้ถ้าผิด) แล้วกด "บันทึกลงบัญชี" [${info}]`); return true; }
 
