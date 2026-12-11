@@ -116,6 +116,7 @@
             <option value="expense">เฉพาะรายจ่าย</option>
           </select>
           <button type="button" class="btn-export" id="exportCsvBtn">ส่งออก CSV</button>
+          <button type="button" class="btn-export" id="exportPdfBtn">ส่งออก PDF</button>
         </div>
       </div>
       <div class="table-wrap">
@@ -137,7 +138,7 @@
       <span><strong>สรุปเถื่อน</strong> — ระบบบันทึกรายรับ-รายจ่ายและสแกนสลิปอัตโนมัติ</span>
     </div>
     <p class="footer-credit">
-      สร้างโดย <strong>พิชญุตม์ เอื้อจิรวาณิชย์</strong> &copy; 2026
+      สร้างโดย <strong>สรุปเถื่อน Team</strong> &copy; 2026
     </p>
   </div>
 </footer>
@@ -880,5 +881,6 @@ $("exportCsvBtn").addEventListener("click", () => {
 sync(false, false);
 setInterval(() => sync(false, true), 15000);
 </script>
+<script defer src="pdf-export.js"></script>
 </body>
 </html>
