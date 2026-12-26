@@ -3,14 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#9f1d2c">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="สรุปเถื่อน">
 <title>สรุปเถื่อน</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mali:wght@500;700&display=swap">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+<div class="snow" aria-hidden="true"></div>
 <nav class="navbar" aria-label="Primary Navigation">
   <a href="#home" class="nav-logo">
     <span class="nav-logo-frame">
@@ -26,13 +28,22 @@
 </nav>
 
 <main class="ledger-app" id="home">
+  <section class="hero" aria-label="ต้อนรับ">
+    <div>
+      <h1>Merry Christmas! 🎄</h1>
+      <p>ถ่ายสลิป แล้วให้ระบบจดรายรับ-รายจ่ายให้เลย</p>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <span class="art art-tree"></span><span class="art art-santa"></span><span class="art art-deer"></span><span class="art art-snowman"></span>
+    </div>
+  </section>
   <section class="panel share-bar" aria-label="แชร์ข้อมูลร่วมกัน">
     <div class="share-info">
       <strong>ห้องบัญชีร่วมกัน (Shared Data)</strong>
       <span class="share-hint">ใช้รหัสห้องเดียวกันเพื่อแชร์รายการและยอดรวมข้ามอุปกรณ์ผ่าน Supabase</span>
     </div>
     <div class="share-controls">
-      <input type="text" id="roomCodeInput" placeholder="รหัสห้อง เช่น group-01" value="sarup-thuean-01">
+      <input type="text" id="roomCodeInput" placeholder="รหัสห้อง เช่น group-01" value="ifry">
       <button type="button" class="btn-export" id="joinRoomBtn">เข้าห้อง / ซิงก์</button>
       <label class="auto-add-toggle">
         <input type="checkbox" id="autoAddOnSlip" checked>
@@ -56,6 +67,9 @@
         <button type="button" class="btn-ghost" data-lock="expense">รายจ่ายเท่านั้น</button>
         <button type="button" class="btn-ghost" data-lock="auto">อัตโนมัติ</button>
       </div>
+
+      <button type="button" class="btn-scan" id="scanBtn"><span class="art art-gift" aria-hidden="true"></span>ถ่ายรูปสแกนสลิป</button>
+      <input type="file" id="slipCamera" accept="image/*" capture="environment" hidden>
 
       <div class="field-group">
         <label for="slipImage">อัปโหลดหรือวางรูปสลิป (เลือกได้หลายรูป)</label>
@@ -138,10 +152,30 @@
       <span><strong>สรุปเถื่อน</strong> — ระบบบันทึกรายรับ-รายจ่ายและสแกนสลิปอัตโนมัติ</span>
     </div>
     <p class="footer-credit">
-      สร้างโดย <strong>สรุปเถื่อน Team</strong> &copy; 2026
+      สร้างโดย <strong>พิชญุตม์ เอื้อจิรวาณิชย์</strong> &copy; 2026
     </p>
   </div>
 </footer>
+
+<button type="button" class="fab-scan" id="fabScan">📷 สแกนสลิป</button>
+
+<div class="slip-modal" id="editModal" hidden>
+  <div class="slip-modal-backdrop" data-close-edit></div>
+  <form class="slip-modal-card edit-card" id="editForm" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+    <h2 class="panel-title" id="editTitle">✏️ แก้ไขรายการ</h2>
+    <div class="field-group"><label for="editType">ประเภท</label>
+      <select id="editType"><option value="expense">รายจ่าย</option><option value="income">รายรับ</option></select></div>
+    <div class="field-group"><label for="editAmount">จำนวนเงิน (บาท)</label>
+      <input type="number" id="editAmount" step="0.01" min="0.01" inputmode="decimal" required></div>
+    <div class="field-group"><label for="editDate">วันที่</label><input type="date" id="editDate" required></div>
+    <div class="field-group"><label for="editCategory">หมวดหมู่ / ผู้ส่ง-ผู้รับ</label><input type="text" id="editCategory" required></div>
+    <div class="field-group"><label for="editNote">หมายเหตุ</label><input type="text" id="editNote"></div>
+    <div class="edit-actions">
+      <button type="button" class="btn-export" data-close-edit>ยกเลิก</button>
+      <button type="submit" class="btn-primary">บันทึกการแก้ไข</button>
+    </div>
+  </form>
+</div>
 
 <div class="slip-modal" id="slipModal" hidden>
   <div class="slip-modal-backdrop" id="closeSlipModal"></div>
@@ -157,7 +191,7 @@
 "use strict";
 const SUPABASE_URL = "https://fgtobtwxjgzlszqklrhz.supabase.co";
 const SUPABASE_KEY = "sb_publishable_pAwwb9V8n0pAZwcJ8FbaMg_n4r-5XEn";
-const DEFAULT_ROOM = "sarup-thuean-01";
+const DEFAULT_ROOM = "ifry";
 const TESS_SRC = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
 
 const $ = (id) => document.getElementById(id);
@@ -169,7 +203,7 @@ const roomInput = $("roomCodeInput"), autoAdd = $("autoAddOnSlip"), form = $("sl
   modal = $("slipModal"), modalImg = $("modalSlipImg");
 
 let room = (roomInput.value || DEFAULT_ROOM).trim();
-let entries = [], currentSlip = "", scanning = false, busyWrites = 0, ocrWorkers = {}, pendingType = null;
+let entries = [], currentSlip = "", scanning = false, busyWrites = 0, writeSeq = 0, ocrWorkers = {}, pendingType = null;
 
 // ---------- helpers ----------
 const todayStr = () => {
@@ -270,16 +304,16 @@ async function sync(showMsg = false, background = false) {
     entries = loadLocal(room);
     render();
   }
-  const r = room;
+  const r = room, seq = writeSeq;
   try {
     const cloud = await cloudList(r);
-    if (r !== room || busyWrites > 0) return;
+    if (r !== room || busyWrites > 0 || seq !== writeSeq) return;
     const stillPending = [];
     for (const p of entries.filter((e) => e.pending)) {
       try { await cloudUpsert(p, r); const k = cloud.findIndex((c) => c.id === p.id); if (k >= 0) cloud.splice(k, 1); cloud.unshift({ ...p, pending: false }); }
       catch { stillPending.push(p); }
     }
-    entries = [...stillPending, ...cloud];
+    entries = [...stillPending, ...cloud.filter((c) => !stillPending.some((p) => p.id === c.id))];
     saveLocal();
     render();
     if (showMsg) say(`ซิงก์ห้อง "${r}" แล้ว (${entries.length} รายการ)`);
@@ -294,7 +328,7 @@ async function updateEntry(id, patch) {
   if (!e) return;
   Object.assign(e, patch);
   saveLocal(); render();
-  busyWrites++;
+  busyWrites++; writeSeq++;
   try { await cloudUpsert(e, room); delete e.pending; }
   catch (err) { console.error(err); e.pending = true; say(`แก้ในเครื่องแล้ว แต่ซิงก์ไม่สำเร็จ (${err.message})`); }
   finally { busyWrites--; saveLocal(); }
@@ -303,7 +337,7 @@ async function updateEntry(id, patch) {
 async function addEntry(entry) {
   entries.unshift(entry);
   saveLocal(); render();
-  busyWrites++;
+  busyWrites++; writeSeq++;
   try { await cloudUpsert(entry, room); }
   catch (err) {
     console.error(err);
@@ -317,7 +351,7 @@ async function deleteEntry(id) {
   if (idx < 0) return;
   entries.splice(idx, 1);
   saveLocal(); render();
-  busyWrites++;
+  busyWrites++; writeSeq++;
   try { await cloudDelete(id, room); }
   catch (err) { console.error(err); say(`ลบในเครื่องแล้ว แต่ลบในคลาวด์ไม่สำเร็จ (${err.message})`); }
   finally { busyWrites--; }
@@ -336,12 +370,12 @@ function render() {
   body.innerHTML = list.length
     ? list.map((e) => `
       <tr>
-        <td>${esc(e.date)}</td>
-        <td><div class="entry-title">${esc(e.category)}</div>${e.note ? `<div class="entry-note">${esc(e.note)}</div>` : ""}</td>
-        <td><button type="button" class="badge ${e.type}" data-toggle="${esc(e.id)}" title="กดเพื่อสลับรายรับ/รายจ่าย">${e.type === "income" ? "รายรับ" : "รายจ่าย"} ⇄</button></td>
-        <td>${e.slipDataUrl ? `<button type="button" class="slip-thumb-btn" data-id="${esc(e.id)}"><img src="${esc(safeImg(e.slipDataUrl))}" alt="สลิป" loading="lazy"></button>` : `<span class="muted">-</span>`}</td>
+        <td class="c-date">${esc(e.date)}</td>
+        <td class="c-main"><div class="entry-title">${esc(e.category)}</div>${e.note ? `<div class="entry-note">${esc(e.note)}</div>` : ""}</td>
+        <td class="c-type"><button type="button" class="badge ${e.type}" data-toggle="${esc(e.id)}" title="กดเพื่อสลับรายรับ/รายจ่าย">${e.type === "income" ? "รายรับ" : "รายจ่าย"} ⇄</button></td>
+        <td class="c-slip">${e.slipDataUrl ? `<button type="button" class="slip-thumb-btn" data-id="${esc(e.id)}"><img src="${esc(safeImg(e.slipDataUrl))}" alt="สลิป" loading="lazy"></button>` : `<span class="muted">-</span>`}</td>
         <td class="num ${e.type}" data-edit="${esc(e.id)}" title="กดเพื่อแก้ยอด" style="cursor:pointer">${e.type === "income" ? "+" : "-"}${fmt(e.amount)}</td>
-        <td><button type="button" class="btn-delete" data-del="${esc(e.id)}">ลบ</button></td>
+        <td class="c-act"><button type="button" class="btn-ghost" data-edit="${esc(e.id)}">แก้ไข</button> <button type="button" class="btn-delete" data-del="${esc(e.id)}">ลบ</button></td>
       </tr>`).join("")
     : `<tr><td colspan="6" class="empty-row">ยังไม่มีรายการสลิปในห้อง "${esc(room)}" แนบรูปสลิปเพื่อเริ่มได้เลย</td></tr>`;
 }
@@ -779,10 +813,14 @@ async function handleFiles(files) {
     if (list.length > 1) {
       say(`ประมวลผลครบ ${list.length} สลิป (เพิ่มอัตโนมัติ ${added} รายการ${dup ? `, ข้ามซ้ำ ${dup}` : ""})`);
     }
+  } catch (err) {
+    console.error(err);
+    say(`สแกนไม่สำเร็จ (${err.message}) ลองถ่ายใหม่ หรือกรอกยอดเอง`);
   } finally {
     scanning = false;
     submitBtn.disabled = false;
     fileEl.value = "";
+    $("slipCamera").value = "";
   }
 }
 
@@ -834,9 +872,7 @@ body.addEventListener("click", async (e) => {
     const id = editCell.dataset.edit;
     const item = entries.find((x) => x.id === id);
     if (!item) return;
-    const next = prompt("แก้ไขจำนวนเงิน (บาท):", item.amount.toFixed(2));
-    const val = parseFloat(next);
-    if (next !== null && val > 0) await updateEntry(id, { amount: val });
+    openEdit(item);
     return;
   }
 
@@ -856,6 +892,44 @@ body.addEventListener("click", async (e) => {
     if (confirm("ต้องการลบรายการนี้ใช่หรือไม่?")) await deleteEntry(delBtn.dataset.del);
   }
 });
+
+// ---------- แก้ไขรายการ ----------
+const editModal = $("editModal");
+let editingId = null;
+function openEdit(item) {
+  editingId = item.id;
+  $("editType").value = item.type;
+  $("editAmount").value = item.amount.toFixed(2);
+  $("editDate").value = item.date;
+  $("editCategory").value = item.category;
+  $("editNote").value = item.note || "";
+  editModal.hidden = false;
+}
+const closeEdit = () => { editModal.hidden = true; editingId = null; };
+editModal.querySelectorAll("[data-close-edit]").forEach((el) => el.addEventListener("click", closeEdit));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeEdit(); });
+$("editForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const amount = parseFloat($("editAmount").value);
+  if (!(amount > 0)) return;
+  const id = editingId;
+  const patch = {
+    type: $("editType").value, amount, date: $("editDate").value,
+    category: $("editCategory").value.trim() || "รายการทั่วไป", note: $("editNote").value.trim()
+  };
+  closeEdit();
+  say("แก้ไขรายการแล้ว");
+  await updateEntry(id, patch);
+});
+
+// ---------- ปุ่มถ่ายสลิปบนมือถือ ----------
+const cameraEl = $("slipCamera");
+const openCamera = () => { if (!scanning) cameraEl.click(); };
+$("scanBtn").addEventListener("click", openCamera);
+$("fabScan").addEventListener("click", () => { openCamera(); $("slipForm").scrollIntoView(); });
+cameraEl.addEventListener("change", (e) => handleFiles(e.target.files));
+// เลือกประเภทเองหลังสแกน ให้ใช้ค่าที่เลือก
+typeEl.addEventListener("change", () => { pendingType = null; });
 
 $("closeSlipModal").addEventListener("click", () => (modal.hidden = true));
 $("closeSlipModalBtn").addEventListener("click", () => (modal.hidden = true));

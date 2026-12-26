@@ -68,7 +68,7 @@
   function readEntriesFromApp() {
     const roomInput = document.getElementById("roomCodeInput");
     const filterSelect = document.getElementById("filterType");
-    const roomName = (roomInput?.value || "sarup-thuean-01").trim();
+    const roomName = (roomInput?.value || "ifry").trim();
     const filterVal = filterSelect?.value || "all";
 
     let rawList = [];
