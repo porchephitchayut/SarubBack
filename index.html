@@ -548,6 +548,10 @@ const MONTHS_S = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค
 const MONTHS_L = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const THAI_DATE_RE = new RegExp(
   `\\b(0?[1-9]|[12]\\d|3[01])\\s+(${[...MONTHS_L, ...MONTHS_S].map((s) => s.replace(/\./g, "\\.")).join("|")})\\s+(25\\d{2}|20\\d{2})\\b`);
+// ปี 2 หลัก: 60 ขึ้นไป = พ.ศ. 25xx, ต่ำกว่านั้น = ค.ศ. 20xx
+const fullYear = (y) => (String(y).length === 2 ? (+y >= 60 ? 2500 + +y : 2000 + +y) : +y);
+const SHORT_DATE_RE = new RegExp(
+  `(?<!\\d)(0?[1-9]|[12]\\d|3[01])\\s*(${MONTHS_S.map((s) => s.replace(/\./g, "\\.?\\s?")).join("|")})\\s*(\\d{2})(?![\\d:])`);
 const iso = (y, m, d) => `${y >= 2500 ? y - 543 : y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
 function parseSlipDate(text) {
@@ -558,13 +562,19 @@ function parseSlipDate(text) {
     const i = MONTHS_S.indexOf(m[2]) >= 0 ? MONTHS_S.indexOf(m[2]) : MONTHS_L.indexOf(m[2]);
     if (i >= 0) return iso(+m[3], i + 1, m[1]);
   }
+  if ((m = s.match(SHORT_DATE_RE))) {
+    const key = (x) => x.replace(/[.\s]/g, "");
+    const i = MONTHS_S.findIndex((x) => key(x) === key(m[2]));
+    if (i >= 0) return iso(fullYear(m[3]), i + 1, m[1]);
+  }
+  if ((m = s.match(/(?<![\d/-])(0?[1-9]|[12]\d|3[01])\/(0?[1-9]|1[0-2])\/(\d{2})(?![\d/])/))) return iso(fullYear(m[3]), m[2], m[1]);
   return null;
 }
 
 function amountCands(text) {
   const raw = String(text || ""), cands = [];
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const KW_RE = /(ยอดโอน|จำนวนเงิน|ยอดชำระ|รวมทั้งสิ้น|รวมเงิน|บาท|thb|amount|total|transfer)/i;
+  const KW_RE = /(ยอดโอน|จำนวน(?!รายการ)|ยอดชำระ|รวมทั้งสิ้น|รวมเงิน|บาท|thb|amount|total|transfer)/i;
   const NOISE_RE = /(คงเหลือ|balance|วอลเล็ท|วอลเลท|wallet|ref|เลขที่|อ้างอิง|รหัส|fee|ค่าธรรมเนียม|cqr|เวลา|time|พร้อมเพย์|promptpay|บัญชี|account|โทร|tel|\bน\.|\b[ap]m\b)/i;
 
   for (let idx = 0; idx < lines.length; idx++) {
@@ -710,7 +720,7 @@ async function processSlip(file, i, n) {
     const t0 = performance.now();
     let t1 = "", t2 = "", t3 = "";
     let method = qr?.amount ? "อ่านจาก QR" : "", cands = [];
-    if (!(amount && date) || typeAutoOn()) {
+    {
       say(`${tag}${ocrWorkers["tha+eng"] ? "กำลังสแกนยอดเงินและชื่อผู้รับ..." : "กำลังโหลดตัวอ่านภาษาไทยและสแกนสลิป..."}`);
       for (let k = 1; k <= 3; k++) {
         const sMul = k === 1 ? 1 : 0.8;
@@ -738,21 +748,20 @@ async function processSlip(file, i, n) {
           if (!date) date = parseSlipDate(t3);
         } catch {}
       }
-      method = "OCR แบบเดียวกับคอม";
+      method = qr?.amount ? "อ่านจาก QR" : "OCR";
     }
 
     const allText = `${t1}\n${t2}\n${t3}`;
     const isTM = /true\s*-?\s*money|ทรู\s*มันนี่/i.test(allText);
+    const isMake = /make\s*(?:by)?\s*k\s*-?\s*bank/i.test(allText);
+    const appName = isMake ? "MAKE by KBank" : isTM ? "TrueMoney" : "";
     const ocrRef = (allText.match(/(?:เลขที่ทำรายการ|เลขที่รายการ|รหัสอ้างอิง|transaction\s*id)\s*[:：]?\s*([A-Z0-9-]{8,})/i) || [])[1];
     if (ocrRef && isDuplicateRef(ocrRef)) {
       say(`${tag}พบเลขที่รายการซ้ำ (${ocrRef}) ในห้อง "${room}" แล้ว`);
       return "dup";
     }
-    if (ocrRef && !noteEl.value.trim()) {
-      noteEl.value = isTM ? `TrueMoney • Ref: ${ocrRef}` : `Ref: ${ocrRef}`;
-    } else if (isTM && !noteEl.value.trim()) {
-      noteEl.value = "TrueMoney Wallet";
-    }
+    if (ocrRef && !noteEl.value.trim()) noteEl.value = `Ref: ${ocrRef}`;
+    if (appName && !noteEl.value.includes(appName)) noteEl.value = [appName, noteEl.value.trim()].filter(Boolean).join(" • ");
 
     if (date) dateEl.value = date;
     showChips(cands);
@@ -768,7 +777,7 @@ async function processSlip(file, i, n) {
     if (amount) {
       amountEl.value = amount.toFixed(2);
       if (!catEl.value.trim()) {
-        catEl.value = isTM ? "สลิป TrueMoney" : (resolvedType === "income" ? "รับโอนเงิน" : "สลิปโอนจ่าย");
+        catEl.value = appName ? `${resolvedType === "income" ? "รับเงิน" : "โอนจ่าย"} ${appName}` : (resolvedType === "income" ? "รับโอนเงิน" : "สลิปโอนจ่าย");
       }
 
       if (autoAdd.checked) {
